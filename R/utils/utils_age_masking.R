@@ -157,3 +157,45 @@ age_summary_row <- function(label, age_num, over89 = rep(FALSE, length(age_num))
              n_missing = age_fmt_n(sum(is.na(age_num) & !(over89 %in% TRUE))),
              stringsAsFactors = FALSE)
 }
+
+# ------------------------------------------------------------------------------
+# TUMOR_REGISTRY2 / TUMOR_REGISTRY3 BDATE (Phase 218 fix, HiPerGator checks 2026-12-09)
+# BDATE holds a birth YEAR that the ingest read as a spreadsheet day count (origin 1899-12-30):
+# every TR2 row shows year 1905 in DuckDB. The year is recovered as days since 1899-12-30.
+# A recovered year of 1900 is the mask. A date or a day-level age is NEVER returned from this
+# column; callers get a birth year (integer) and categorical >89 flags only.
+# Ingest line: R/utils/utils_dates.R:114-119 (Attempt 4, Excel serial), called from
+# R/01_load_pcornet.R:517-521. See 218-03-SUMMARY.md.
+# ------------------------------------------------------------------------------
+AGE_TR_BDATE_ORIGIN <- as.Date("1899-12-30")
+AGE_TR_YEAR_MIN <- 1901L
+AGE_TR_YEAR_MAX <- 2100L
+
+#' Recover the birth year from a TR2/TR3 BDATE (Date as stored, or the numeric day count).
+#' Returns data.frame(birth_year, birth_year_masked). Recovered 1900 -> masked, year NA.
+#' Non-integer or out-of-range (outside 1901-2100) values -> year NA, not masked.
+age_tr_birth_year <- function(x) {
+  n <- if (inherits(x, "Date")) as.numeric(x - AGE_TR_BDATE_ORIGIN) else suppressWarnings(as.numeric(as.character(x)))
+  n[!is.na(n) & n != round(n)] <- NA_real_
+  masked <- !is.na(n) & n == AGE_MASK_YEAR
+  valid  <- !is.na(n) & !masked & n >= AGE_TR_YEAR_MIN & n <= AGE_TR_YEAR_MAX
+  data.frame(birth_year = ifelse(valid, as.integer(n), NA_integer_), birth_year_masked = masked)
+}
+
+#' Year-level >89 flags from a recovered birth year and a diagnosis date/year.
+#' certain: year difference >= 91 (age is at least 90). possible: difference == 90 (age 89 or 90).
+#' No numeric age is returned.
+age_tr_year_band <- function(birth_year, dx) {
+  dx_year <- if (inherits(dx, "Date")) as.integer(format(dx, "%Y")) else as.integer(dx)
+  d <- dx_year - as.integer(birth_year)
+  data.frame(over89_certain = !is.na(d) & d >= 91L, over89_possible = !is.na(d) & d == 90L)
+}
+
+#' Assertion: registry age is never computed from TR2/TR3 BDATE as a date. `source` is the column
+#' an age was computed from; TR2/TR3 must use DXAGE (200 / 999 rules via age_clean_tr_age).
+age_assert_no_tr_bdate_age <- function(table, source) {
+  bad <- table %in% c("TUMOR_REGISTRY2", "TUMOR_REGISTRY3") & toupper(source) == "BDATE"
+  if (any(bad)) stop("[AGE] age computed from ", paste(unique(table[bad]), collapse = ", "),
+                     " BDATE as a date; use DXAGE (200 = >89, 999 = missing)")
+  invisible(TRUE)
+}

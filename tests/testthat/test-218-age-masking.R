@@ -72,3 +72,48 @@ test_that("summary row suppresses 1-10", {
   expect_equal(s$n_over_89, "<11"); expect_equal(s$n_missing, "<11"); expect_equal(s$max_numeric_age, 40)
   expect_equal(age_fmt_n(c(0, 11, 1234)), c("0", "11", "1,234"))
 })
+
+# ---- TR2/TR3 BDATE: birth year stored as a spreadsheet day count (fix 2026-12-09) ----
+test_that("age_tr_birth_year recovers the year from days since 1899-12-30", {
+  x <- as.Date("1899-12-30") + c(1950L, 1943L, 1900L, 2005L)
+  expect_true(all(format(x, "%Y")[1:2] == "1905"))
+  r <- age_tr_birth_year(x)
+  expect_equal(r$birth_year, c(1950L, 1943L, NA, 2005L))
+  expect_equal(r$birth_year_masked, c(FALSE, FALSE, TRUE, FALSE))
+})
+
+test_that("age_tr_birth_year: NA, numeric day count and out-of-range input", {
+  r <- age_tr_birth_year(c(1960, 1900, NA, 1850, 2500, 1960.5))
+  expect_equal(r$birth_year, c(1960L, NA, NA, NA, NA, NA))
+  expect_equal(r$birth_year_masked, c(FALSE, TRUE, FALSE, FALSE, FALSE, FALSE))
+  expect_equal(nrow(age_tr_birth_year(as.Date(NA))), 1L)
+  expect_true(is.na(age_tr_birth_year(as.Date(NA))$birth_year))
+})
+
+test_that("age_tr_birth_year never returns a Date or a day-level age", {
+  r <- age_tr_birth_year(as.Date("1899-12-30") + 1950L)
+  expect_true(is.integer(r$birth_year)); expect_false(inherits(r$birth_year, "Date"))
+  expect_equal(names(r), c("birth_year", "birth_year_masked"))
+})
+
+test_that("age_tr_year_band: certain / possible >89 are flags, 1-year ambiguity kept", {
+  b <- age_tr_year_band(c(1920L, 1925L, 1924L, NA), as.Date(rep("2015-06-01", 4)))
+  expect_equal(b$over89_certain,  c(TRUE, FALSE, TRUE, FALSE))
+  expect_equal(b$over89_possible, c(FALSE, TRUE, FALSE, FALSE))
+})
+
+test_that("assertion: no age from TR2/TR3 BDATE", {
+  expect_silent(age_assert_no_tr_bdate_age(c("TUMOR_REGISTRY1", "TUMOR_REGISTRY2"), c("DATE_OF_BIRTH", "DXAGE")))
+  expect_error(age_assert_no_tr_bdate_age("TUMOR_REGISTRY2", "BDATE"), "DXAGE")
+  expect_error(age_assert_no_tr_bdate_age("TUMOR_REGISTRY3", "bdate"), "DXAGE")
+})
+
+test_that("no R script outside the ingest, probes and R/218 reads BDATE", {
+  root <- here::here("R")
+  fs <- list.files(root, pattern = "[.]R$", full.names = TRUE, recursive = TRUE)
+  fs <- fs[!grepl("[.]planning|worktrees", fs)]
+  allowed <- c("01_load_pcornet.R", "90_diagnostics.R", "91_data_quality_summary.R",
+               "utils_schema_probe.R", "utils_age_masking.R", "218_dob_age_masking_audit.R")
+  hit <- vapply(fs, function(f) any(grepl("BDATE", readLines(f, warn = FALSE), fixed = TRUE)), logical(1))
+  expect_equal(sort(setdiff(basename(fs[hit]), allowed)), character(0))
+})
