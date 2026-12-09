@@ -1293,7 +1293,7 @@ Plans:
   2. `dob_masked` reproduces n=215 for DEMOGRAPHIC; TR2 "1900" handled explicitly
   3. Age category with ">89"; assertion that no derived numeric age exceeds 89; 200 -> ">89", 999 -> missing
   4. Option (a) of D-AGE-1 behind a config switch with (b) available; affected-patient count reported
-**Plans**: TBD (not yet planned)
+**Plans**: 1 plan (218-01 incomplete: helpers/tests done; TR probe and rewiring pending)
 
 ### Phase 219: Cohort Rules (brief Phase D)
 **Goal**: TR reclassification and HL date rule applied without excluding any TR HL patient.

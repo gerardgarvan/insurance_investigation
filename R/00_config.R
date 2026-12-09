@@ -4735,4 +4735,14 @@ BEAM_SCT_WINDOW_DAYS <- 30L
 # BV consolidation must start on/after an SCT episode start and no later than
 # SCT episode stop + this many days. Assumed default = LOT_GAP_DAYS (REGL-06-C).
 BV_CONSOLIDATION_SCT_WINDOW_DAYS <- 90L
+
+# ------------------------------------------------------------------------------
+# Phase 218 (AGE-01..06): >89 age masking. D-AGE-1 is a TEAM DECISION, still open.
+#   "a" = masked-DOB patients use a valid TR AGE_AT_DIAGNOSIS when present; ">89" only when
+#         the TR age is 200 or no valid age exists (default pending the decision).
+#   "b" = every patient with a masked DOB is ">89".
+# Override with env var R218_AGE_MASK_OPTION. Helpers: R/utils/utils_age_masking.R.
+# ------------------------------------------------------------------------------
+AGE_MASK_OPTION <- tolower(Sys.getenv("R218_AGE_MASK_OPTION", "a"))
+stopifnot(AGE_MASK_OPTION %in% c("a", "b"))
 # ==============================================================================
