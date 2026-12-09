@@ -262,3 +262,4 @@ Phase 197 — **COMPLETE 2026-11-12** (commit 7d76eed). All HiPerGator verificat
 - Phase C backlog: unchanged.
 
 **Phase 198 scaffold:** `198-CONTEXT.md` created; gates on chemo_rxnorm SME confirmation.
+- Phase 216 (v3.16): plan 216-01 incomplete. Local work done (static audit helpers, R/216 script, tests pass, static workbook written); full run PENDING HIPERGATOR (steps in 216-01-SUMMARY.md). Phases 217 and 218 do not depend on it.
