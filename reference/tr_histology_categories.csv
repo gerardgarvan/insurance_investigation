@@ -1,0 +1,49 @@
+hist4,category_old,category_new,note
+9650,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9651,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9652,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9653,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9654,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9655,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9659,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9661,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9662,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9663,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9664,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9665,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9667,HL,HL,seeded from ICD_CODES$hl_histology (R/00_config.R before Phase 217)
+9657,other,HL,Phase 217 TR-01: 96573 classified HL (brief). category_old = not in any list before Phase 217
+9590,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9591,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9596,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9597,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9670,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9671,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9673,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9678,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9679,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9680,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9684,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9687,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9688,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9689,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9690,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9691,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9695,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9698,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9699,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9700,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9701,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9702,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9705,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9708,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9709,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9714,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9716,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9717,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9718,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9719,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9725,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9727,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9728,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review
+9729,NHL,NHL,seeded from ICD_CODES$nhl_histology; UNVERIFIED (D-201-03) pending registry review

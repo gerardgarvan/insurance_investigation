@@ -293,8 +293,10 @@ build_tr_lymphoma_flags <- function(patient_ids) {
     dplyr::select(ID, code4)
 
   # Reference lists (from R/00_config.R)
-  hl_codes  <- as.character(ICD_CODES$hl_histology)
-  nhl_codes <- as.character(ICD_CODES$nhl_histology)
+  # Phase 217: category_new lists from reference/tr_histology_categories.csv (adds 9657 so
+  # 96573 is HL). Cohort building (R/10, R/14) keeps ICD_CODES$hl_histology (category_old).
+  hl_codes  <- as.character(ICD_CODES$tr_hl_histology)
+  nhl_codes <- as.character(ICD_CODES$tr_nhl_histology)
 
   # All IDs that appear anywhere in TUMOR_REGISTRY_ALL
   tr_all_ids <- unique(tr_data$ID)

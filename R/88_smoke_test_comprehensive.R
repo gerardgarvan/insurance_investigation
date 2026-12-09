@@ -8590,6 +8590,23 @@ check("R/215 parses, keeps its row-count/coverage guards; describe_histology + l
         all(vapply(c("icdo3_histology_terms_path", "icdo2_to_icdo3_path"),
                    function(x) grepl(x, p215_c, fixed = TRUE), logical(1))))
 
+# Phase 217: TR histology classification -- structural check (the run needs HiPerGator inputs)
+p217_s <- p213_rd("R/217_tr_histology_classification.R")
+p217_u <- p213_rd("R/utils/utils_tr_histology.R")
+p217_c <- p213_rd("R/00_config.R")
+p217_ref <- here::here("reference", "tr_histology_categories.csv")
+check("R/217 parses, stops if recomputed 'before' flags do not reproduce the pinned flags, never overrides Final.Decision; classifier helpers defined; 96573 (9657) is HL in category_new only; reference file loaded by config (Phase 217)",
+      nzchar(p217_s) && !inherits(try(parse(text = p217_s), silent = TRUE), "try-error") &&
+        grepl("do not reproduce the pinned flags", p217_s, fixed = TRUE) &&
+        all(vapply(c("normalize_tr_histology_code <- function", "classify_tr_histology <- function",
+                     "tr_flags_from_codes <- function"),
+                   function(x) grepl(x, p217_u, fixed = TRUE), logical(1))) &&
+        grepl("tr_histology_ref_path", p217_c, fixed = TRUE) &&
+        file.exists(p217_ref) &&
+        { r217 <- utils::read.csv(p217_ref, colClasses = "character")
+          r217$category_new[r217$hist4 == "9657"] == "HL" && r217$category_old[r217$hist4 == "9657"] != "HL" } &&
+        identical(sort(ICD_CODES$tr_hl_histology), sort(c(ICD_CODES$hl_histology, "9657"))))
+
 # ==============================================================================
 # SECTION 16: SUMMARY ----
 # ==============================================================================

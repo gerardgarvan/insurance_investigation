@@ -94,6 +94,22 @@ EXTRACT_DATE <- "2025-09-15"
   file.path("data", "reference")
 }
 
+# Phase 217 (TR-06): single reference file for the TR HL / NHL histology category lists.
+# Anchored to the project root (not data/, which is never committed).
+.tr_histology_ref_path <- if (requireNamespace("here", quietly = TRUE)) {
+  here::here("reference", "tr_histology_categories.csv")
+} else {
+  file.path("reference", "tr_histology_categories.csv")
+}
+.tr_hist_codes <- function(category, column) {
+  if (!file.exists(.tr_histology_ref_path))
+    stop("Missing reference file (HL/NHL histology lists): ", .tr_histology_ref_path)
+  ref <- utils::read.csv(.tr_histology_ref_path, colClasses = "character", stringsAsFactors = FALSE)
+  if (!all(c("hist4", column) %in% names(ref)))
+    stop("tr_histology_categories.csv lacks column(s) hist4 / ", column)
+  as.character(ref$hist4[ref[[column]] == category])
+}
+
 CONFIG <- list(
   # Data directory: tests/fixtures/ locally, /orange/ production path on HPC
   data_dir = if (IS_LOCAL) {
@@ -275,6 +291,10 @@ CONFIG$distance_gee_corstr     <- "exchangeable"
 
 CONFIG$chemo_combos_path        <- if (IS_LOCAL) NULL else "/blue/erin.mobley-hl.bcu/chemo_combos_6mo_amc090826-smc.xlsx"
 CONFIG$chemo_combos_tab         <- "Chemo and Cancer Dx"
+
+# Phase 217: staged tumor-registry review files (HiPerGator only; pinned per script via R217_* env vars)
+CONFIG$tr_histology_categories_path <- .tr_histology_ref_path
+CONFIG$tr_review_dir <- if (IS_LOCAL) NULL else "/blue/erin.mobley-hl.bcu/tumor_registry_review"
 CONFIG$gantt_180_snapshot_path  <- if (IS_LOCAL) NULL else "/blue/erin.mobley-hl.bcu/insurance_investigation/output/gantt_episodes_180_20260814_PINNED.csv"
 # WHY: R/142 writes gantt_episodes_180.csv; pointing snapshot at that file would let R/142 re-runs
 # silently overwrite the pinned August 2026 snapshot that R/170 needs for its drug-name cross-check.
@@ -494,10 +514,14 @@ ICD_CODES <- list(
   # 9664: Hodgkin lymphoma, nodular sclerosis, cellular phase
   # 9665: Hodgkin lymphoma, nodular sclerosis, grade 1
   # 9667: Hodgkin lymphoma, nodular sclerosis, grade 2
-  hl_histology = c(
-    "9650", "9651", "9652", "9653", "9654", "9655", "9659",
-    "9661", "9662", "9663", "9664", "9665", "9667"
-  ),
+  # Phase 217 (TR-06): the HL/NHL histology lists live in reference/tr_histology_categories.csv
+  # (CONFIG$tr_histology_categories_path), not inline.
+  #   hl_histology / nhl_histology   = category_old: the lists used before Phase 217. Used by
+  #       cohort building (R/10, R/14) -- unchanged, so cohort membership does not move.
+  #   tr_hl_histology / tr_nhl_histology = category_new: used by build_tr_lymphoma_flags()
+  #       (tr_hl_dx / tr_nhl_dx); includes 9657 (96573 -> HL, TR-01).
+  hl_histology     = .tr_hist_codes("HL",  "category_old"),
+  tr_hl_histology  = .tr_hist_codes("HL",  "category_new"),
 
   # ============================================================================
   # *** UNVERIFIED -- REQUIRES CLINICAL/REGISTRY REVIEW BEFORE AUTHORITATIVE USE ***
@@ -535,20 +559,8 @@ ICD_CODES <- list(
   #   9760-9765 (immunoproliferative diseases, e.g. Waldenstrom-adjacent
   #     heavy-chain disease -- SEER classifies these separately from NHL)
   #   9800+ (leukemias)
-  nhl_histology = c(
-    # 9590-9597: Malignant lymphoma, NOS / composite / primary cutaneous follicle center
-    "9590", "9591", "9596", "9597",
-    # 9670-9699: Mature B-cell lymphomas
-    "9670", "9671", "9673", "9678", "9679", "9680", "9684", "9687", "9688",
-    "9689", "9690", "9691", "9695", "9698", "9699",
-    # 9700-9719: Cutaneous and mature T-cell/NK-cell lymphomas
-    "9700", "9701", "9702", "9705", "9708", "9709", "9714", "9716", "9717",
-    "9718", "9719",
-    # 9725: Blastic NK-cell lymphoma / plasmacytoid dendritic cell neoplasm
-    "9725",
-    # 9727-9729: Precursor lymphoblastic lymphoma (NOS, B-cell, T-cell)
-    "9727", "9728", "9729"
-  )
+  nhl_histology    = .tr_hist_codes("NHL", "category_old"),
+  tr_nhl_histology = .tr_hist_codes("NHL", "category_new")
 )
 
 # ==============================================================================
