@@ -8,7 +8,23 @@ A standalone R-based exploration pipeline that loads raw PCORnet CDM CSV files f
 
 A working cohort filter chain that reads like a clinical protocol — with logged attrition at every step and clear payer-stratified visualizations showing how patients flow from enrollment through diagnosis to treatment.
 
-## Current Milestone: v3.15 ABVD/AVD Flag Simplification and Cohort Rule Change
+## Current Milestone: v3.16 Analytic Manual Conformance, Tumor Registry Diagnosis and Age Rules
+
+**Goal:** Confirm rule by rule that the code matches the Analytic Manual and extract every open GG task; correct TR HL/NHL classification so no TR HL patient is excluded; fix the DOB source and apply >89 masking consistently; write it all back into the AM.
+
+**Target features (brief phases A-F = roadmap phases 216-221):**
+- AM rule audit workbook `am_conformance` with rule_matrix, gg_tasks, am_ambiguities; read-only (Phase 216)
+- TR histology classification fixes (96573, 9650-9667), code-level table, 129-patient mapping (Phase 217)
+- DEMOGRAPHIC.BIRTH_DATE as single DOB source, `dob_masked`, age category with ">89" (Phase 218)
+- HL diagnosis date rule, TR-HL never excluded, chemo-path guard, old-vs-new waterfall (Phase 219)
+- Backed-up chain rerun and AC hand-off columns and cover note (Phase 220)
+- AM write-back (append and date only), REFERENCE_MANUAL regeneration, registration (Phase 221)
+
+**Open decisions (team owns; milestone reports counts only):** D-AGE-1 and known points KP-1..KP-6; see `.planning/REQUIREMENTS.md`. Brief: `.planning/prompts/MILESTONE_am_conformance_tr_dx.md`.
+
+**Out of scope:** AC's master ID list and counts for items 4.4/4.5; filling in the 29 new chemo combination codes (SC); deciding the 129-patient fate, the AM-R04 conflict, or D-AGE-1.
+
+### Previous milestone (complete 2026-11-17): v3.15 ABVD/AVD Flag Simplification and Cohort Rule Change
 
 **Goal:** Replace abvd_class-derived ABVD flags with drug-composition TRUE/FALSE flags (abvd_episode, avd_episode; patient ever_abvd, ever_avd); change the cohort rule (drop 7-day HL confirmation; >=2 HL dx on distinct encounters; always include TR-HL; exclude TR-NHL unless TR-HL); rerun the chain on HiPerGator.
 

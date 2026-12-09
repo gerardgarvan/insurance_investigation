@@ -1240,3 +1240,100 @@ Plans:
 | 213. Chain Rerun + R/88 | 5/5 | Complete | 2026-11-17 |
 | 214. Combo Change Audit | 0/2 | Planned | - |
 | 215. Histology Code Descriptions | 0/1 | Planned | - |
+
+---
+
+### v3.16 Analytic Manual Conformance, Tumor Registry Diagnosis and Age Rules (Active, started 2026-12-09)
+
+**Phase mapping (brief phase -> roadmap phase):** A -> 216, B -> 217, C -> 218, D -> 219, E -> 220, F -> 221. Brief: `.planning/prompts/MILESTONE_am_conformance_tr_dx.md`. Numbers 214-215 are taken by v3.15 follow-ups.
+
+**Milestone Goal:** (1) Confirm rule by rule that the code does what the Analytic Manual (AnalyticManual_2026.11.24) says and extract every open task assigned to GG; (2) correct TR HL/NHL classification so no TR HL patient is excluded; (3) fix the DOB source and apply >89 masking consistently; (4) write it all back into the AM.
+
+**Open decisions (recorded, not decided):** D-AGE-1 and Known points KP-1..KP-6; full text in `.planning/REQUIREMENTS.md` under "Open Decisions". The team owns these; phases report counts under each option.
+
+## Phases (v3.16)
+
+- [ ] **Phase 216: AM Rule Audit and Task Extraction** -- read-only audit of AM-R01..R19, `am_conformance` workbook (AUDIT-01..04). First priority.
+- [ ] **Phase 217: TR Histology Classification** -- 96573 and 9650-9667 fixes, code-level table, 129 neither-HL-nor-NHL mapping, recomputed flags (TR-01..06)
+- [ ] **Phase 218: DOB Source and >89 Age Masking** -- DEMOGRAPHIC.BIRTH_DATE single source, dob_masked, age category, D-AGE-1 switch (AGE-01..06)
+- [ ] **Phase 219: Cohort Rules** -- HL date when HL+NHL, TR-HL never excluded, chemo-path guard, old-vs-new waterfall (DX-01..05)
+- [ ] **Phase 220: Rerun Chain and Hand-off Files for AC** -- backup, HiPerGator rerun, R/88, AC flags and cover note (CHAIN-01, HAND-01..04)
+- [ ] **Phase 221: AM Write-back and Registration** -- AM text docx, decision log, REFERENCE_MANUAL regeneration, script registration (DOC-01..04)
+
+## Phase Details (v3.16)
+
+### Phase 216: AM Rule Audit and Task Extraction (brief Phase A)
+**Goal**: Every AM rule is mapped to implementing code with a status, every AM-stated count is reproduced, and every GG task is listed.
+**Depends on**: Nothing
+**Requirements**: AUDIT-01, AUDIT-02, AUDIT-03, AUDIT-04
+**Success Criteria**:
+  1. `output/internal/am_conformance_<date>.xlsx` has KEY (leftmost), `rule_matrix`, `gg_tasks`, `am_ambiguities`; UF colours; 1-10 shown `<11`
+  2. One `rule_matrix` row per AM-R01..R19 with status in {Confirmed, Differs, Not implemented, AM ambiguous, Blocked}, script, line range, evidence
+  3. Counts 8,420; 543; 76; 14; 16; 710; 129; 30; 215 each have a reproduced code count (HiPerGator: PENDING)
+  4. KP-1..KP-6 reported with counts per reading; no code changes in this phase
+**Plans**: TBD (not yet planned)
+
+### Phase 217: TR Histology Classification (brief Phase B)
+**Goal**: TR HL/NHL/other categories correct for every histology code, held in one place.
+**Depends on**: Nothing (inputs `tr_both` and `sitetype` staged on HiPerGator; probe first)
+**Requirements**: TR-01, TR-02, TR-03, TR-04, TR-05, TR-06
+**Success Criteria**:
+  1. Schema probe of `tr_both` and `sitetype` read before code; 96573 classified HL
+  2. Code-level table (code, description, old/new category, n patients `<11`) covers all codes in the three TR tables and the 9650-9667 range
+  3. 129-patient mapping: frequency table plus internal-only patient file; no cohort decision
+  4. HL x NHL crosstab before/after reported against control totals 710 / 129 (HiPerGator: PENDING)
+**Plans**: TBD (not yet planned)
+
+### Phase 218: DOB Source and >89 Age Masking (brief Phase C)
+**Goal**: One DOB source; masked values never become numeric ages.
+**Depends on**: Nothing
+**Requirements**: AGE-01, AGE-02, AGE-03, AGE-04, AGE-05, AGE-06
+**Success Criteria**:
+  1. DOB origin in TR analysis file documented; 114-year hypothesis tested
+  2. `dob_masked` reproduces n=215 for DEMOGRAPHIC; TR2 "1900" handled explicitly
+  3. Age category with ">89"; assertion that no derived numeric age exceeds 89; 200 -> ">89", 999 -> missing
+  4. Option (a) of D-AGE-1 behind a config switch with (b) available; affected-patient count reported
+**Plans**: TBD (not yet planned)
+
+### Phase 219: Cohort Rules (brief Phase D)
+**Goal**: TR reclassification and HL date rule applied without excluding any TR HL patient.
+**Depends on**: Phase 217
+**Requirements**: DX-01, DX-02, DX-03, DX-04, DX-05
+**Success Criteria**:
+  1. HL date used when TR has both HL and NHL; TR default date from HL-histology record; count of changed dates
+  2. Cohort assertion and R/88 test: no TR HL patient excluded
+  3. Chemo-path guard assertion with count
+  4. Waterfall old vs new by site, `<11` suppressed
+**Plans**: TBD (not yet planned)
+
+### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
+**Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.
+**Depends on**: Phases 217, 218, 219
+**Requirements**: CHAIN-01, HAND-01, HAND-02, HAND-03, HAND-04
+**Success Criteria**:
+  1. Backup precedes rerun; R/88 baseline failures unchanged, no new failures (HiPerGator: PENDING)
+  2. `gantt_episodes_180` carries tr_hl_dx, tr_nhl_dx, confirmed HL date, age category
+  3. Diagnosis-rule-without-TR flag present; ever_abvd, ever_avd, ever_brentuximab, tr_nhl_dx together
+  4. Cover note for AC with counts
+**Plans**: TBD (not yet planned)
+
+### Phase 221: AM Write-back and Registration (brief Phase F)
+**Goal**: AM updated by append-and-date only; scripts and reference manual registered.
+**Depends on**: Phases 216-220
+**Requirements**: DOC-01, DOC-02, DOC-03, DOC-04
+**Success Criteria**:
+  1. Proposed AM text covers 2.1, 2.2, 3, new 4 domains, Phase 216 corrections; no AM entry deleted
+  2. >89 rule and DOB source recorded; AM-R12, R19, R06 outcomes written up
+  3. `docs/REFERENCE_MANUAL.md` regenerated; new scripts in R/39, R/88, SCRIPT_INDEX
+**Plans**: TBD (not yet planned)
+
+## Progress Table (v3.16)
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 216. AM Rule Audit | 0/? | Not planned | - |
+| 217. TR Histology Classification | 0/? | Not planned | - |
+| 218. DOB and >89 Masking | 0/? | Not planned | - |
+| 219. Cohort Rules | 0/? | Not planned | - |
+| 220. Rerun Chain + AC Hand-off | 0/? | Not planned | - |
+| 221. AM Write-back | 0/? | Not planned | - |

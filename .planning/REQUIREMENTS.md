@@ -1,38 +1,79 @@
-# Requirements - v3.15 ABVD/AVD Flag Simplification and Cohort Rule Change
+# Requirements - v3.16 Analytic Manual Conformance, Tumor Registry Diagnosis and Age Rules
 
-v3.14 requirements archived at `.planning/milestones/v3.14-REQUIREMENTS.md` (milestone still open).
+v3.15 requirements archived at `.planning/milestones/v3.15-REQUIREMENTS.md`.
+Source brief: `.planning/prompts/MILESTONE_am_conformance_tr_dx.md` (requirement IDs kept verbatim).
+
+**Phase mapping (brief -> roadmap):** A = 216, B = 217, C = 218, D = 219, E = 220, F = 221.
 
 ## Active Requirements
 
-### ABVD - Episode and patient flags
-- [ ] **ABVD-01**: `abvd_episode` TRUE when the episode contains doxorubicin, bleomycin, vinblastine and dacarbazine regardless of other compounds; else FALSE. ABVD_PLUS episodes become TRUE. Computed from episode drugs, not `abvd_class`; `abvd_class` stays as a descriptive column.
-- [ ] **ABVD-02**: `avd_episode` TRUE when the episode contains doxorubicin, vinblastine and dacarbazine and no bleomycin, regardless of other compounds (BV+AVD, Nivo+AVD are TRUE). Assertion that no episode has both flags TRUE.
-- [ ] **ABVD-03**: Patient-level `ever_abvd = any(abvd_episode)`, `ever_avd = any(avd_episode)` over entire episode history; both may be TRUE. `ever_abvd_plus` kept as deprecated, documented. KEY sheet / data dictionary list all four flags.
-- [x] **ABVD-04**: Before/after impact table (episodes and patients, old vs new, crosstab by old `abvd_class`; patient crosstab ever_abvd x ever_avd), <11 suppression; reconciled with R/209 (pipeline ever_abvd 1,244; ABVD-class-episode-derived 1,052; ever_abvd_plus 163).
+### AUDIT - AM rule audit and task extraction (Phase 216)
+- [ ] **AUDIT-01**: `rule_matrix` has one row per rule AM-R01..AM-R19 (plus any rule found that is not listed) with script and line evidence.
+- [ ] **AUDIT-02**: Every count stated in the AM (8,420; 543; 76; 14; 16; 710; 129; 30; 215) has a reproduced code count beside it.
+- [ ] **AUDIT-03**: `gg_tasks` lists every AM item assigned to Gerard or highlighted as unfinished, with status and target phase.
+- [ ] **AUDIT-04**: `am_ambiguities` lists AM wording that cannot be mapped to a single code behavior, with options and counts under each.
 
-### COHORT - Cohort rule change
-- [ ] **COHORT-01**: Drop 7-day HL diagnosis confirmation; require >=2 HL diagnoses on distinct encounters (different ENCOUNTERIDs, different dates).
-- [ ] **COHORT-02**: Always include patients with HL in the tumor registry (UFH, ORL, TMH) regardless of the >=2 rule.
-- [ ] **COHORT-03**: Exclude patients with NHL in the tumor registry unless they also have HL in the tumor registry.
-- [ ] **COHORT-04**: Cohort waterfall old vs new: gained by dropping 7-day, gained by TR-HL include, lost by TR-NHL exclusion; by site; <11 suppression.
+### TR - Tumor registry histology classification (Phase 217)
+- [ ] **TR-01**: Histology/behavior code `96573` is classified as HL.
+- [ ] **TR-02**: Every histology code in the three TR tables reviewed against `sitetype`; HL and NHL lists updated; code-level table (code, sitetype description, old category, new category, n patients, `<11` suppressed).
+- [ ] **TR-03**: Full Hodgkin histology range 9650-9667 checked for uncategorized codes (9657, 9658, 9660-9662 etc.) against `sitetype`.
+- [ ] **TR-04**: For the 129 patients in the TR with neither HL nor NHL: frequency table of mapped diagnosis categories and an internal-only patient-level file. No cohort decision.
+- [ ] **TR-05**: `tr_hl_dx` / `tr_nhl_dx` recomputed (TRUE / FALSE / NA when not in TR); HL x NHL crosstab before and after (control totals: 710 HL without NHL, 129 neither).
+- [ ] **TR-06**: Category lists live in one place (config or reference CSV); reuse Phase 215 histology-description output if it covers all registry codes.
 
-### CHAIN - Rerun and smoke test
-- [ ] **CHAIN-01**: Rerun on HiPerGator (cohort -> R/26 -> R/28 -> R/28 p143 pass -> R/53 -> R/29 -> R/52 -> R/142 -> R/206 decision rules -> R/88) after backing up delivered outputs to `output/internal/pre_v315_backup/`; expected count changes documented per step.
-- [ ] **CHAIN-02**: R/88 updated for new ABVD/AVD definitions and cohort rules; the 9 pre-v3.14 baseline failures remain baseline.
+### AGE - DOB source and >89 masking (Phase 218)
+- [ ] **AGE-01**: Identify and document which table/column supplied the DOB in the TR analysis file.
+- [ ] **AGE-02**: `DEMOGRAPHIC.BIRTH_DATE` is the single DOB source for all derived ages.
+- [ ] **AGE-03**: `dob_masked` added (TRUE when DOB is the 1900 mask); TR2 "1900" format handled explicitly; reproduce n=215 for DEMOGRAPHIC.
+- [ ] **AGE-04**: `AGE_AT_DIAGNOSIS` = 200 treated as ">89"; 999 (TR3) as missing; neither used as a number.
+- [ ] **AGE-05**: Categorical age variable with ">89" level; no numeric age from a masked DOB anywhere; assertion that no derived age exceeds 89 as a number.
+- [ ] **AGE-06**: Before/after table of age at diagnosis (max, n >89, n missing), `<11` suppressed.
 
-## Open Questions (recorded, not decided)
-- Should BV+AVD / Nivo+AVD count as `avd_episode`? (ABVD-02 currently reads yes.)
-- Minimum EHR presence for TR-HL forced includes (COHORT-02).
-- TR NHL by ICD-O-3 histology vs site field, and which histology list (COHORT-03).
+### DX - Cohort rules (Phase 219)
+- [ ] **DX-01**: Patient with HL and NHL in the TR: the HL diagnosis date is the confirmed HL diagnosis date (team rule).
+- [ ] **DX-02**: TR default diagnosis date comes from the HL-histology record, never the earliest TR record of any cancer (AM-R06); report how many patients' dates change.
+- [ ] **DX-03**: Patients with TR HL (Phase 217 categories) are never excluded; cohort assertion plus R/88 test.
+- [ ] **DX-04**: Chemo-path guard: assertion and count that patients with neither HL nor NHL in the TR and without HL by the diagnosis rule do not enter the cohort through chemo designation.
+- [ ] **DX-05**: Cohort waterfall old vs new: gained by TR reclassification, lost, diagnosis dates changed; by site; `<11` suppressed.
+
+### CHAIN / HAND - Rerun and AC hand-off (Phase 220)
+- [ ] **CHAIN-01**: Back up delivered outputs, rerun cohort-to-Gantt chain on HiPerGator and R/88; baseline failures stay baseline, any new failure blocks.
+- [ ] **HAND-01**: Refreshed `gantt_episodes_180` with updated `tr_hl_dx`, `tr_nhl_dx`, confirmed HL dx date, and age category.
+- [ ] **HAND-02**: Patient-level flag for meeting the diagnosis-based inclusion rule without the TR force-include (AC item 4.4).
+- [ ] **HAND-03**: `ever_abvd`, `ever_avd`, `ever_brentuximab`, `tr_nhl_dx` present together (AC item 4.5).
+- [ ] **HAND-04**: Short cover note for AC listing what changed, with counts.
+
+### DOC - Analytic Manual write-back and registration (Phase 221)
+Rule: never delete AM entries; append and date every change.
+- [ ] **DOC-01**: Proposed AM text (docx) for 2.1 cohort definition, 2.2 historical definition row, 3 decision log rows, 4 new domains ("Tumor registry diagnosis classification", "Age and date of birth masking"), 4 corrections found in Phase 216.
+- [ ] **DOC-02**: Record the >89 rule and DOB source in the AM (team item 4.6.5).
+- [ ] **DOC-03**: Phase 216 outcomes for the three AM flags addressed to Gerard: insurance hierarchy (AM-R12), 100-mile cutoff (AM-R19), HL diagnosis date (AM-R06).
+- [ ] **DOC-04**: Regenerate `docs/REFERENCE_MANUAL.md` (R/89); register new scripts in R/39, R/88, `R/SCRIPT_INDEX.md`.
+
+## Open Decisions (recorded, NOT decided; team owns each)
+
+- **D-AGE-1** (Phase 218): DOB is masked on age at report creation; `AGE_AT_DIAGNOSIS` on age at diagnosis. A patient diagnosed at 60, now 92, has a masked DOB but a valid TR age at diagnosis. Options: (a) use valid TR `AGE_AT_DIAGNOSIS` when present, ">89" only when it is 200 or no valid age exists; (b) ">89" for everyone with a masked DOB. Report patients affected by the difference. Build (a) behind a config switch with (b) available.
+- **KP-1** AM-R04 vs AM-R02 path 3 vs code (Phase 216): exclusion says "Remove all of these" (543); inclusion path 3 keeps those with brentuximab (76); the 2026-11-12 team decision in code is that `immune_flag` marks and does not filter. State what the cohort code does now and counts under each reading.
+- **KP-2** AM-R02 partly blocked (Phase 216): 29 new chemo combination codes await SC (AC emailed 12/1, follow-up 12/8). Audit against the current combos file; mark the 29 `Blocked`.
+- **KP-3** AM-R05 (Phase 216): v3.15 cohort is 9,179; AM says 8,420. Show the linking waterfall or report that it does not reconcile.
+- **KP-4** AM-R17 (Phase 216): "14 days prior" is ambiguous (at least 14 days vs any gap up to 14 days). Report what the code does.
+- **KP-5** AM-R03 text (Phase 216): "129 F/F" and "11 T/F" have no labelled axes. Reproduce the TR HL x TR NHL crosstab so the AM text can be made explicit.
+- **KP-6** Front matter (Phase 216): "Date last updated" reads 9/3/2026 in a file dated 2026.11.24.
+- Also team-owned: cohort fate of the 129 patients (TR-04); AM-R04 conflict resolution.
 
 ## Out of Scope
-- Changes to treatment capture (R/26) or the regimen/LOT engine (Phase 205).
+- AC's items: master ID list; counts for 4.4 and 4.5.
+- Filling in treatments for the 29 new chemo combination codes (SC); AM-R02 re-audit follows in a later phase.
+- Deciding the 129-patient fate, the AM-R04 conflict, or D-AGE-1. This milestone produces counts only.
+- Implementing AM "Unresolved" items surfaced by Phase 216 (e.g. brentuximab/nivolumab relabel); logged in `gg_tasks` for the next milestone.
 - Pushing to remote; any HiPerGator access from the local machine.
 
 ## Traceability
 | Requirement | Phase |
 |-------------|-------|
-| ABVD-01, ABVD-02, ABVD-03 | 210 |
-| ABVD-04 | 211 |
-| COHORT-01, COHORT-02, COHORT-03, COHORT-04 | 212 |
-| CHAIN-01, CHAIN-02 | 213 |
+| AUDIT-01, AUDIT-02, AUDIT-03, AUDIT-04 | 216 |
+| TR-01 .. TR-06 | 217 |
+| AGE-01 .. AGE-06 | 218 |
+| DX-01 .. DX-05 | 219 |
+| CHAIN-01, HAND-01 .. HAND-04 | 220 |
+| DOC-01 .. DOC-04 | 221 |

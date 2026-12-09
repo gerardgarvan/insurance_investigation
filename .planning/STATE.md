@@ -22,6 +22,10 @@ See: .planning/PROJECT.md (updated 2026-10-27, v3.13 started)
 
 **Current focus:** v3.15 complete; next milestone starts with the later-cohort-readers follow-up (see .planning/v3.15-SUMMARY.md)
 
+## v3.16 Status (2026-12-09)
+
+Milestone v3.16 (Analytic Manual conformance, TR diagnosis, age rules) created headless from `.planning/prompts/MILESTONE_am_conformance_tr_dx.md`. Brief phases A-F = roadmap phases 216-221 (214-215 belong to v3.15). No phase planned or executed. Open decisions D-AGE-1 and KP-1..KP-6 recorded in REQUIREMENTS.md, undecided. v3.15 requirements archived to milestones/v3.15-REQUIREMENTS.md. Assumption (headless run): next version = v3.16; next free phase = 216 (checked ROADMAP and phases/ dirs); ROADMAP hand-edited (no gsd-tools parse attempted).
+
 ## v3.15 Status (2026-11-17)
 
 Milestone v3.15 started; roadmap phases 210-213 created.
