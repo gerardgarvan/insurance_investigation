@@ -94,3 +94,13 @@ test_that("workbook has KEY leftmost, four sheets, UF header colours", {
   expect_equal(amb$count[amb$option == "gantt"], "<11")
   expect_error(am_write_workbook(sh[c(2, 1, 3, 4)], p))
 })
+
+test_that("am_hl_date_profile counts one-date and two-plus-date patients", {
+  d <- data.frame(ID = c("a", "a", "b", "b", "b", "c", "d", NA),
+                  d = as.Date(c("2020-01-01", "2020-01-01", "2020-01-01", "2020-02-01", "2020-02-01",
+                                "2021-05-05", NA, "2021-01-01")))
+  p <- am_hl_date_profile(d)
+  expect_equal(p$n_ids, 3L)        # a, b, c (d has no date, NA ID dropped)
+  expect_equal(p$n_one_date, 2L)   # a (duplicate date), c
+  expect_equal(p$n_two_plus, 1L)   # b
+})

@@ -41,19 +41,23 @@ RUN_DATE <- Sys.getenv("RUN_DATE", format(Sys.Date(), "%Y%m%d"))
 message(glue("==== R/216 am_conformance_audit -- RUN DATE {RUN_DATE}; static_only = {STATIC_ONLY} ===="))
 
 # Schema probe files that back the column names below (CLAUDE.md: names come from probes).
-PROBE_FILES <- c("203_schema_inputs_20261114.md", "184_schema_20261016.md")
+PROBE_FILES <- c("216_am_audit_schema_20261209.md", "203_schema_inputs_20261114.md", "184_schema_20261016.md")
 for (pf in PROBE_FILES)
   if (!file.exists(here::here(".planning", "schemas", pf))) stop("[R216] probe file missing: ", pf)
 
 # Column-name constants.
-#  - gantt / TR flags / cohort rds: 203 probe. ever_avd: not listed in the 203 probe; taken from
-#    ABVD_IMPACT_COLS (R/utils/utils_abvd_impact.R:10-14) and checked at run time (stop prints
-#    the available names). Add it to a probe run, see 216 SUMMARY.
-#  - DEMOGRAPHIC BIRTH_DATE: 184 probe. DEATH inputs: validated_death_dates.rds columns as used by
-#    R/142:376-381 (ID, DEATH_DATE, DEATH_SOURCE); checked at run time.
+#  - gantt (incl. ever_avd) and validated_death_dates.rds (ID, DEATH_DATE, DEATH_SOURCE, death_valid,
+#    post_death_activity), chemo-combos workbook sheets/columns: 216 probe (2026-12-09).
+#  - TR flags / cohort rds: 203 probe. DEMOGRAPHIC BIRTH_DATE: 184 probe.
 G <- list(id = "patient_id", tr_hl = "tr_hl_dx", tr_nhl = "tr_nhl_dx", immune = "immune_flag",
           bv = "ever_brentuximab", dx_broad = "has_autoimmune_dx", abvd = "ever_abvd",
           avd = "ever_avd")
+
+# Chemo-combos workbook (216 probe s.3): sheet 'Just Chemo', column B = Definitely.HL.
+COMBOS_SHEET <- "Just Chemo"
+COMBOS_COLS  <- c("Drug.Names", "Definitely.HL", "Initial", "Relapse", "Definitely.NHL",
+                  "Look.for.additional.Diagnoses", "Notes")
+GANTT_DRUG_COL <- "drug_names"
 
 rm_tbl  <- am_rule_matrix_static()
 amb_tbl <- am_ambiguities_static()
@@ -74,7 +78,10 @@ if (!STATIC_ONLY) {
   pin_gantt  <- pin_input("R216_GANTT_CSV", "output/gantt_episodes_180.csv")
   pin_old    <- pin_input("R216_COHORT_RDS", file.path("output", "internal", "pre_v315_backup", "confirmed_hl_cohort_pre212_20261117_133152.rds"))
   pin_trf    <- pin_input("R216_TRFLAGS_RDS", file.path("output", "internal", "tr_lymphoma_flags_all_patients_20261113.rds"))
-  for (p in list(c("gantt_csv", "pin_gantt"), c("cohort_rds", "pin_old"), c("tr_flags_rds", "pin_trf"))) {
+  pin_combos <- list(path = Sys.getenv("R216_COMBOS_XLSX", "/blue/erin.mobley-hl.bcu/chemo_combos_6mo_amc090826-smc.xlsx"),
+                     pinned = nzchar(Sys.getenv("R216_COMBOS_XLSX", "")))
+  if (!file.exists(pin_combos$path)) stop("[R216] input missing: ", pin_combos$path)
+  for (p in list(c("gantt_csv", "pin_gantt"), c("cohort_rds", "pin_old"), c("tr_flags_rds", "pin_trf"), c("combos_xlsx", "pin_combos"))) {
     x <- get(p[2]); add_input(p[1], x$path); add_input(paste0(p[1], "_pinned"), x$pinned)
   }
 
@@ -92,9 +99,23 @@ if (!STATIC_ONLY) {
               ever_avd = as_flag(.data[[G$avd]])) |>
     group_by(ID) |>
     summarise(across(everything(), ~ any(.x, na.rm = TRUE)), .groups = "drop")
+  gantt_drugs <- unique(trimws(g[[GANTT_DRUG_COL]][nzchar(g[[GANTT_DRUG_COL]])]))
   rm(g)
   counts$r05_gantt <- nrow(gp)
   message(glue("  gantt patients: {am_fmt_n(counts$r05_gantt)}"))
+
+  # ---- AM-R02: chemo-combos workbook, 'Just Chemo' (216 probe columns) ----------------------
+  cmb <- openxlsx::read.xlsx(pin_combos$path, sheet = COMBOS_SHEET)
+  if (!all(COMBOS_COLS %in% names(cmb)))
+    stop("[R216] combos sheet lacks columns: ", paste(setdiff(COMBOS_COLS, names(cmb)), collapse = ", "),
+         ". Available: ", paste(names(cmb), collapse = ", "))
+  counts$r02_combo_rows <- nrow(cmb)
+  counts$r02_gantt_drugs_in_combos <- sum(gantt_drugs %in% trimws(cmb$Drug.Names))
+  counts$r02_gantt_drugs_distinct  <- length(gantt_drugs)
+  lv <- table(cmb$Definitely.HL, useNA = "ifany")
+  message(glue("  R02 combos rows {format(nrow(cmb), big.mark=',')}; Definitely.HL labels (n={length(lv)}): {paste(ifelse(lv >= 1 & lv <= 10, '<11', as.character(lv)), names(lv), sep=' x ', collapse='; ')}"))
+  message(glue("  R02 distinct gantt drug_names {format(counts$r02_gantt_drugs_distinct, big.mark=',')}; found in Drug.Names {format(counts$r02_gantt_drugs_in_combos, big.mark=',')}"))
+  rm(cmb, lv, gantt_drugs)
 
   # ---- Pinned old cohort and TR flags --------------------------------------------------
   old_cohort <- readRDS(pin_old$path)
@@ -153,6 +174,14 @@ if (!STATIC_ONLY) {
     filter(!is.na(ID), !is.na(d), d >= SENTINEL_CUTOFF) |> distinct(ID, d) |>
     group_by(ID) |> filter(n() >= 2, as.numeric(max(d) - min(d)) >= 7) |> ungroup() |> distinct(ID)
   counts$r01_span7 <- nrow(d7)
+  # Rule A reliability check (216 close-out): HL dx dates per patient, same date key as rule A (no sentinel filter)
+  prof <- am_hl_date_profile(dx_hl |>
+    transmute(ID = as.character(.data[[C_ID]]),
+              d = if (has_admit) coalesce(as.Date(.data[[C_DXDATE]]), as.Date(.data[[C_ADMIT]])) else as.Date(.data[[C_DXDATE]])))
+  counts$r01_hl_ids <- prof$n_ids; counts$r01_one_date <- prof$n_one_date; counts$r01_two_plus_dates <- prof$n_two_plus
+  counts$r01_ruleA_in_demog <- length(intersect(dx2$ID, ids_demog))
+  counts$r01_demog_no_hl <- length(setdiff(ids_demog, as.character(dx_hl[[C_ID]])))
+  message(glue("  rule A check: patients with HL dx date {am_fmt_n(prof$n_ids)}; exactly one HL dx date {am_fmt_n(prof$n_one_date)}; two or more {am_fmt_n(prof$n_two_plus)}; rule A in DEMOGRAPHIC {am_fmt_n(counts$r01_ruleA_in_demog)}; DEMOGRAPHIC with no HL dx row {am_fmt_n(counts$r01_demog_no_hl)}"))
   # TR-HL (no TR-NHL) patients in DEMOGRAPHIC; of those, how many meet rule A without the TR force-include
   tr_hl_only_ids <- setdiff(ids_tr_hl, ids_tr_nhl)
   tr_hl_only_in  <- intersect(tr_hl_only_ids, ids_demog)
@@ -212,16 +241,17 @@ if (!STATIC_ONLY) {
   # ---- Fill matrix --------------------------------------------------------------------------
   eqs <- function(a, b) !is.na(a) && !is.na(b) && a == b
   cc <- list(
-    "AM-R01" = list(code_count = glue("rule A = {am_fmt_n(counts$r01_ruleA)}; HL 7-day span = {am_fmt_n(counts$r01_span7)}")),
+    "AM-R01" = list(code_count = glue("rule A = {am_fmt_n(counts$r01_ruleA)} (in DEMOGRAPHIC {am_fmt_n(counts$r01_ruleA_in_demog)}); HL 7-day span = {am_fmt_n(counts$r01_span7)}; exactly one HL dx date = {am_fmt_n(counts$r01_one_date)}; two or more = {am_fmt_n(counts$r01_two_plus_dates)}; DEMOGRAPHIC with no HL dx row = {am_fmt_n(counts$r01_demog_no_hl)}")),
     "AM-R03" = list(
       code_count = glue("HL only = {am_fmt_n(counts$tr_hl_only)}; neither = {am_fmt_n(counts$tr_neither)}; both = {am_fmt_n(counts$tr_both)}; NHL only = {am_fmt_n(counts$tr_nhl_only)}"),
       status = if (eqs(counts$tr_hl_only, 710L) && eqs(counts$tr_neither, 129L)) "Confirmed" else "Differs"),
     "AM-R03b" = list(code_count = glue("TRUE/FALSE = {am_fmt_n(counts$tr_hl_only)}; FALSE/TRUE = {am_fmt_n(counts$tr_nhl_only)}; TRUE/TRUE = {am_fmt_n(counts$tr_both)}")),
     "AM-R04" = list(code_count = glue(
       "without dx (broad / narrow) = {am_fmt_n(counts$r04_without_broad)} / {am_fmt_n(counts$r04_without_narrow)}; ever BV = {am_fmt_n(counts$r04_bv_broad)} / {am_fmt_n(counts$r04_bv_narrow)}; ABVD = {am_fmt_n(counts$r04_bv_abvd_broad)} / {am_fmt_n(counts$r04_bv_abvd_narrow)}; AVD = {am_fmt_n(counts$r04_bv_avd_broad)} / {am_fmt_n(counts$r04_bv_avd_narrow)}; ABVD or AVD = {am_fmt_n(counts$r04_bv_abvd_or_avd_broad)} / {am_fmt_n(counts$r04_bv_abvd_or_avd_narrow)} (scope: Gantt patients)")),
+    "AM-R02" = list(code_count = glue("combos 'Just Chemo' rows = {am_fmt_n(counts$r02_combo_rows)}; distinct gantt drug_names found in Drug.Names = {am_fmt_n(counts$r02_gantt_drugs_in_combos)} of {am_fmt_n(counts$r02_gantt_drugs_distinct)}")),
     "AM-R05" = list(
       code_count = glue("Gantt = {am_fmt_n(counts$r05_gantt)}; old cohort = {am_fmt_n(counts$r05_old)}; v3.15 cohort = {am_fmt_n(counts$r05_new)} (R/212 workbook: {wf212})"),
-      status = if (eqs(counts$r05_gantt, 8420L) && eqs(counts$r05_new, 8420L)) "Confirmed" else "Differs",
+      status = if (eqs(counts$r05_gantt, 8420L) && eqs(counts$r05_new, 8420L)) "Confirmed" else "Differs",  # 8,420 is outdated: gantt = 9,179 (probe 216)
       evidence = glue("Overlaps: Gantt and old = {am_fmt_n(counts$r05_overlap_gantt_old)}; Gantt and new = {am_fmt_n(counts$r05_overlap_gantt_new)}; new not in Gantt = {am_fmt_n(counts$r05_new_not_gantt)}; Gantt not in new = {am_fmt_n(counts$r05_gantt_not_new)}. Waterfall old -> new: lost 2-enc {am_fmt_n(counts$r05_lost_2enc)}, gained drop-7 {am_fmt_n(counts$r05_gained_drop7)}, gained TR-HL {am_fmt_n(counts$r05_gained_trhl)}, lost TR-NHL {am_fmt_n(counts$r05_lost_trnhl)}.")),
     "AM-R17" = list(code_count = glue("with death record = {am_fmt_n(counts$r17_n_with_death)}; gap >= 14 = {am_fmt_n(counts$r17_ge14)}; > 14 = {am_fmt_n(counts$r17_gt14)}; 1..14 = {am_fmt_n(counts$r17_within14)}; > 30 (code) = {am_fmt_n(counts$r17_gt30)}")),
     "AM-R21" = list(code_count = glue("TR-HL without TR-NHL in DEMOGRAPHIC = {am_fmt_n(counts$r21_trhl_only)}; meeting rule A without TR force-include = {am_fmt_n(counts$r21_trhl_only_ruleA)}")),

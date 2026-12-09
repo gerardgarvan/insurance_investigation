@@ -262,6 +262,6 @@ Phase 197 — **COMPLETE 2026-11-12** (commit 7d76eed). All HiPerGator verificat
 - Phase C backlog: unchanged.
 
 **Phase 198 scaffold:** `198-CONTEXT.md` created; gates on chemo_rxnorm SME confirmation.
-- Phase 216 (v3.16): plan 216-01 incomplete. Local work done (static audit helpers, R/216 script, tests pass, static workbook written); full run PENDING HIPERGATOR (steps in 216-01-SUMMARY.md). Phases 217 and 218 do not depend on it.
+- Phase 216 (v3.16): plan 216-01 incomplete. Full R/216 run done 2026-12-09 (gantt 9,179; rule A 9,331; new cohort 9,179; statuses Confirmed 6, Differs 9, Not implemented 5, AM ambiguous 5, Blocked 1, Pending 1). Close-out edits local (rule A date-profile line, AM-R05 text, probe 216 resolved ever_avd/death rds, combos columns). PENDING HIPERGATOR: rerun R/216 to see the `rule A check:` and `R02` lines (steps in 216-01-SUMMARY.md). Phases 217 and 218 do not depend on it.
 - Phase 217 (v3.16): plan 217-01 incomplete. CONTEXT/PLAN written; blocked at Task 0, schema probe for `tr_both` and `sitetype` PENDING HIPERGATOR (steps in 217-01-SUMMARY.md). No code written.
 - Phase 218 (v3.16): plan 218-01 incomplete. Helpers, config switch AGE_MASK_OPTION, tests done locally; TR probe (DOB/AGE_AT_DIAGNOSIS), Part 2 audit and caller rewiring PENDING HIPERGATOR / D-AGE-1 decision (steps in 218-01-SUMMARY.md).

@@ -13,6 +13,19 @@
 AM_STATUS_VOCAB <- c("Confirmed", "Differs", "Not implemented", "AM ambiguous", "Blocked",
                      "Pending HiPerGator")
 
+# Distinct-HL-diagnosis-date profile per patient (216 close-out, task 1).
+# d: data frame with ID and a Date column `d`; rows with NA ID or date are ignored.
+# Returns integer counts only: patients with any dated HL dx, exactly one distinct date, two or more.
+am_hl_date_profile <- function(d) {
+  stopifnot(is.data.frame(d), all(c("ID", "d") %in% names(d)))
+  k <- d[!is.na(d$ID) & !is.na(d$d), c("ID", "d"), drop = FALSE]
+  k <- k[!duplicated(k), , drop = FALSE]
+  n_dates <- table(k$ID)
+  list(n_ids = length(n_dates),
+       n_one_date = sum(n_dates == 1L),
+       n_two_plus = sum(n_dates >= 2L))
+}
+
 #' Format a count: 1-10 -> "<11", else big-mark string. NA -> NA.
 am_fmt_n <- function(n) {
   vapply(n, function(x) {
@@ -61,7 +74,7 @@ am_rule_matrix_static <- function() {
       "Not implemented",
       "R/170_nhl_gantt_subsets.R; R/00_config.R",
       "R/170 173-175, 396-397, 737 (combos file joined for NHL subsets only); config 276-277 (path, tab)",
-      "No cohort or inclusion step reads the chemo-combos workbook. Cohort = AM-R01 rule + TR (R/212 / R/47). Combos column B not audited: workbook column names need a probe.",
+      "No cohort or inclusion step reads the chemo-combos workbook. Cohort = AM-R01 rule + TR (R/212 / R/47). Combos workbook columns now known (probe 216): sheet 'Just Chemo' = Drug.Names | Definitely.HL (column B) | Initial | Relapse | Definitely.NHL | Look.for.additional.Diagnoses | Notes; sheet 'Chemo and Cancer Dx' = patient_id | episode_number | drug_names | episode_dx_categories | Definitely.HL | Definitely.NHL | Initial | Relapse | Notes | HL.and.NHL. Value labels are not in the probe, so R/216 prints the label counts of Definitely.HL and the share of gantt drug_names found in Drug.Names; the per-path audit waits for those labels.",
       NA_character_,
       "Probe combos workbook (see 216 SUMMARY), then audit column B against code. Log as next-milestone task unless team asks sooner.",
       "GG"),
@@ -104,7 +117,7 @@ am_rule_matrix_static <- function() {
       "Pending HiPerGator",
       "R/212_cohort_rule_waterfall.R; R/utils/utils_cohort_rule.R",
       "212 whole script; utils_cohort_rule 87-110",
-      "Probe 203 records output/gantt_episodes_180.csv = 8,420 patients (= 7,696 old cohort + 558 treatment-only + 166 death-only), so 8,420 looks like the Gantt patient count, not the cohort. v3.15 cohort = 9,179 (R/212, 2026-11-17).",
+      "8,420 is an outdated figure: it was the Gantt patient count in probe 203 (7,696 old cohort + 558 treatment-only + 166 death-only). The current gantt has 9,179 patients (probe 216, 2026-12-09), equal to the v3.15 cohort count from R/212. The AM header should be updated to the current count.",
       "8,420",
       "Script reports Gantt, old-cohort and new-cohort counts and their overlaps; AM header to state which population it means.",
       "GG / AC"),
