@@ -1,12 +1,16 @@
 # ==============================================================================
 # Script:  218_dob_age_masking_audit.R
 # Phase:   218 (AGE-01..06) -- READ-ONLY audit of DOB source and >89 masking
-# Purpose: Part 1 (active): DEMOGRAPHIC.BIRTH_DATE masked n (expect 215, AGE-03).
-#          Part 2 (BLOCKED until a TR probe exists): TR DOB / AGE_AT_DIAGNOSIS mask counts,
-#          before/after age at diagnosis table (AGE-06), D-AGE-1 option a vs b count.
+# Purpose: Part 1: DEMOGRAPHIC.BIRTH_DATE masked n (expect 215, AGE-03).
+#          Part 2: TR DOB / age mask counts per table, tr_neither age_at_dx counts (AGE-01),
+#          before/after age at diagnosis table (AGE-06), D-AGE-1 option a vs b patient count.
 # Inputs:  DuckDB DEMOGRAPHIC (ID, BIRTH_DATE) -- probe .planning/schemas/184_schema_20261016.md.
-#          Part 2 needs TUMOR_REGISTRY_ALL DOB / age column names: NOT in any probe, so
-#          C_TR_DOB / C_TR_AGE stay NULL and Part 2 stops (see 218-01-SUMMARY.md, probe call).
+#          DuckDB TUMOR_REGISTRY1/2/3 -- probe .planning/schemas/218_tr_age_schema_20261209.md.
+#          R218_COHORT_RDS  default output/confirmed_hl_cohort.rds (ID, first_hl_dx_date; probe 203 s.1)
+#          R218_GANTT_CSV   default output/gantt_episodes_180.csv (patient_id, treatment_type,
+#                           age_at_episode; probe 203 s.2)
+#          R218_TR_NEITHER_CSV default /blue/erin.mobley-hl.bcu/tumor_registry_review/tr_neither_hl_nhl_dx.csv
+#                           (ID, age_at_dx, source_table; probe 217)
 # Output:  output/internal/age_masking_audit_<date>.xlsx (KEY leftmost; counts only, 1-10 "<11").
 # Run:     module load R/4.5; R --no-save
 #          source("R/218_dob_age_masking_audit.R", local = new.env(parent = globalenv()))
@@ -15,10 +19,8 @@
 suppressPackageStartupMessages({ library(dplyr); library(glue); library(openxlsx) })
 RUN_DATE <- format(Sys.Date(), "%Y%m%d")
 
-# Constants from the probe (DEMOGRAPHIC only).
+# Constants from the probes.
 C_ID <- "ID"; C_BIRTH <- "BIRTH_DATE"
-# TR column names: fill from the 218 probe file, never guess.
-C_TR_DOB <- NULL; C_TR_AGE <- NULL
 
 message("--- Phase 218 Part 1: DEMOGRAPHIC masked birth dates ---")
 open_pcornet_con()
@@ -31,22 +33,147 @@ message(glue("  DEMOGRAPHIC patients {age_fmt_n(demog$n_all)}; dob_masked {age_f
 if (isTRUE(demog$n_masked == 215)) message("  n=215 reproduced") else message("  n=215 NOT reproduced: report both numbers")
 
 key <- data.frame(Field = c("Phase", "Run date", "DOB source (AGE-02)", "D-AGE-1 option in use (config)",
-                            "D-AGE-1 status", "Part 2 (TR)", "Suppression"),
+                            "D-AGE-1 status", "Suppression"),
                   Value = c("218 (AGE-01..06)", RUN_DATE, "DEMOGRAPHIC.BIRTH_DATE", AGE_MASK_OPTION,
-                            "OPEN: team decision; counts for both options reported in Part 2",
-                            if (is.null(C_TR_DOB) || is.null(C_TR_AGE)) "BLOCKED: no TR probe" else "run",
+                            "OPEN: team decision; counts for both options reported in sheet DAGE1_a_vs_b",
                             "counts 1-10 shown as <11"))
 sheets <- list(KEY = key,
                dob_masked = data.frame(measure = c("DEMOGRAPHIC patients", "dob_masked", "BIRTH_DATE missing"),
                                        n = age_fmt_n(c(demog$n_all, demog$n_masked, demog$n_null))))
 
-if (is.null(C_TR_DOB) || is.null(C_TR_AGE)) {
-  message("--- Part 2 BLOCKED: TR DOB / AGE_AT_DIAGNOSIS column names are not in a schema probe. ",
-          "Run the probe in 218-01-SUMMARY.md, set C_TR_DOB / C_TR_AGE, rerun. ---")
-} else {
-  # Part 2 body is added after the probe (patient-level pulls stay in R memory; only counts are written).
-  stop("[R218] Part 2 not implemented until the probe fixes column names and first_hl_dx_date source")
+# ---- Part 2 (patient-level pulls stay in R memory; only counts are written) ----
+message("--- Phase 218 Part 2: TR masks, AGE-06, D-AGE-1 ---")
+pin <- function(env_var, default_rel) {
+  v <- Sys.getenv(env_var, "")
+  p <- if (nzchar(v)) v else here::here(default_rel)
+  if (!file.exists(p)) stop("[R218] input missing: ", p)
+  list(path = p, pinned = nzchar(v))
 }
+pin_cohort <- pin("R218_COHORT_RDS", file.path("output", "confirmed_hl_cohort.rds"))
+pin_gantt  <- pin("R218_GANTT_CSV", file.path("output", "gantt_episodes_180.csv"))
+neither_default <- "/blue/erin.mobley-hl.bcu/tumor_registry_review/tr_neither_hl_nhl_dx.csv"
+pin_neither <- list(path = Sys.getenv("R218_TR_NEITHER_CSV", neither_default),
+                    pinned = nzchar(Sys.getenv("R218_TR_NEITHER_CSV", "")))
+if (!file.exists(pin_neither$path)) stop("[R218] input missing: ", pin_neither$path)
+
+# Column constants per table (probe 218_tr_age_schema_20261209.md; dx date per R/203 TR_DX_DATE_COLS).
+TR_SPECS <- list(
+  TUMOR_REGISTRY1 = list(dob = "DATE_OF_BIRTH", age = "AGE_AT_DIAGNOSIS", dx = "DATE_OF_DIAGNOSIS",
+                         dob_ok = "DATE_OF_BIRTH_VALID", age_ok = "AGE_AT_DIAGNOSIS_VALID"),
+  TUMOR_REGISTRY2 = list(dob = "BDATE", age = "DXAGE", dx = "DXDATE",
+                         dob_ok = "BDATE_VALID", age_ok = "DXAGE_VALID"),
+  TUMOR_REGISTRY3 = list(dob = "BDATE", age = "DXAGE", dx = "DXDATE",
+                         dob_ok = "BDATE_VALID", age_ok = "DXAGE_VALID"))
+
+# One helper per query: open, query, close (shared connection rule).
+pull <- function(sql) { open_pcornet_con(); on.exit(close_pcornet_con()); DBI::dbGetQuery(pcornet_con, sql) }
+naive_age <- function(dob, dx) {   # raw DOB, no masking: what an unmasked calculation gives
+  ok <- !is.na(dob) & !is.na(dx); out <- rep(NA_real_, length(dob))
+  lt <- as.POSIXlt(dob[ok]); lx <- as.POSIXlt(dx[ok])
+  out[ok] <- lx$year - lt$year - ((lx$mon < lt$mon) | (lx$mon == lt$mon & lx$mday < lt$mday)); out
+}
+nid <- function(id, flag) dplyr::n_distinct(id[flag %in% TRUE])
+
+tr_rows <- list(); tr_cnt <- list()
+for (tb in names(TR_SPECS)) {
+  s <- TR_SPECS[[tb]]
+  d <- pull(glue("SELECT ID, {s$dob} AS dob, {s$age} AS age, {s$dx} AS dx, ",
+                 "{s$dob_ok} AS dob_ok, {s$age_ok} AS age_ok FROM {tb}"))
+  d$masked <- age_dob_masked(d$dob)
+  d$naive  <- naive_age(as.Date(d$dob), as.Date(d$dx))
+  over     <- !is.na(d$naive) & d$naive > 89
+  tr_cnt[[tb]] <- data.frame(
+    table = tb, dob_col = s$dob, age_col = s$age,
+    rows = nrow(d), patients = dplyr::n_distinct(d$ID),
+    dob_masked_1900 = nid(d$ID, d$masked), dob_na = nid(d$ID, is.na(d$dob)),
+    dob_valid_false = nid(d$ID, d$dob_ok == FALSE),
+    age_200 = nid(d$ID, d$age == AGE_TR_CODE_OVER89), age_999 = nid(d$ID, d$age == AGE_TR_CODE_MISSING),
+    age_na = nid(d$ID, is.na(d$age)), age_valid_false = nid(d$ID, d$age_ok == FALSE),
+    age_other_over89 = nid(d$ID, d$age > 89 & !d$age %in% c(AGE_TR_CODE_OVER89, AGE_TR_CODE_MISSING)),
+    dob_age_over89 = nid(d$ID, over), dob_age_over89_and_masked = nid(d$ID, over & d$masked),
+    dob_age_over89_unmasked = nid(d$ID, over & !d$masked))
+  tr_rows[[tb]] <- d[, c("ID", "age", "dx")]
+  message(glue("  {tb}: patients {age_fmt_n(tr_cnt[[tb]]$patients)}; masked DOB {age_fmt_n(tr_cnt[[tb]]$dob_masked_1900)}; ",
+               "age 200 {age_fmt_n(tr_cnt[[tb]]$age_200)}; age 999 {age_fmt_n(tr_cnt[[tb]]$age_999)}; ",
+               "DOB-derived age >89 {age_fmt_n(tr_cnt[[tb]]$dob_age_over89)} (masked DOB {age_fmt_n(tr_cnt[[tb]]$dob_age_over89_and_masked)})"))
+}
+tr_counts <- dplyr::bind_rows(tr_cnt)
+num_cols <- setdiff(names(tr_counts), c("table", "dob_col", "age_col"))
+tr_counts_out <- tr_counts; tr_counts_out[num_cols] <- lapply(tr_counts[num_cols], age_fmt_n)
+
+# AGE-01: tr_neither file age_at_dx (character column): counts only.
+nf <- utils::read.csv(pin_neither$path, colClasses = "character", check.names = FALSE)
+if (!all(c("ID", "age_at_dx", "source_table") %in% names(nf))) stop("[R218] tr_neither file lacks ID / age_at_dx / source_table")
+nv <- suppressWarnings(as.numeric(nf$age_at_dx))
+nf_cnt <- c("rows", "age_numeric", "age_non_numeric", "age_200", "age_999", "age_over89_other")
+nf_tab <- do.call(rbind, lapply(c(sort(unique(nf$source_table)), "ALL"), function(st) {
+  k <- if (st == "ALL") rep(TRUE, nrow(nf)) else nf$source_table == st
+  data.frame(source_table = st, rows = sum(k), age_numeric = sum(k & !is.na(nv)),
+             age_non_numeric = sum(k & is.na(nv)), age_200 = sum(k & nv %in% 200),
+             age_999 = sum(k & nv %in% 999),
+             age_over89_other = sum(k & nv > 89 & !nv %in% c(200, 999), na.rm = TRUE))
+}))
+nf_out <- nf_tab; nf_out[nf_cnt] <- lapply(nf_tab[nf_cnt], age_fmt_n)
+nf_all <- nf_tab[nf_tab$source_table == "ALL", ]
+message(glue("  tr_neither age_at_dx: rows {age_fmt_n(nf_all$rows)}; 200 {age_fmt_n(nf_all$age_200)}; ",
+             "other >89 {age_fmt_n(nf_all$age_over89_other)}; non-numeric {age_fmt_n(nf_all$age_non_numeric)}"))
+
+# Cohort-level AGE-06 and D-AGE-1. dob = DEMOGRAPHIC.BIRTH_DATE (AGE-02); dx = first_hl_dx_date.
+cohort <- readRDS(pin_cohort$path)
+if (!all(c("ID", "first_hl_dx_date") %in% names(cohort))) stop("[R218] cohort lacks ID / first_hl_dx_date")
+cohort <- as.data.frame(cohort)[, c("ID", "first_hl_dx_date")]
+dem <- pull(glue("SELECT {C_ID} AS ID, {C_BIRTH} AS dob FROM DEMOGRAPHIC"))
+dem <- dem[!duplicated(dem$ID), ]
+# TR age per patient: row with earliest TR dx date (raw value; helper cleans 200 / 999).
+tr_all <- dplyr::bind_rows(tr_rows)
+tr_all <- tr_all[order(tr_all$ID, is.na(tr_all$dx), tr_all$dx), ]
+tr_pat <- tr_all[!duplicated(tr_all$ID), c("ID", "age")]
+co <- merge(merge(cohort, dem, by = "ID", all.x = TRUE), tr_pat, by = "ID", all.x = TRUE)
+message(glue("  cohort {age_fmt_n(nrow(co))} patients; with TR age row {age_fmt_n(sum(!is.na(co$age)))}"))
+a <- age_derive_dx(co$dob, co$first_hl_dx_date, co$age, option = "a")
+b <- age_derive_dx(co$dob, co$first_hl_dx_date, co$age, option = "b")
+age_assert_no_numeric_over89(a$age_at_dx); age_assert_no_numeric_over89(b$age_at_dx)
+co$naive <- naive_age(as.Date(co$dob), as.Date(co$first_hl_dx_date))
+
+g <- utils::read.csv(pin_gantt$path, colClasses = "character", check.names = FALSE)
+if (!all(c("patient_id", "treatment_type", "age_at_episode") %in% names(g))) stop("[R218] gantt lacks patient_id / treatment_type / age_at_episode")
+g_age <- suppressWarnings(as.numeric(g$age_at_episode[g$treatment_type == "HL Diagnosis"]))
+age06 <- rbind(
+  age_summary_row("before: gantt_episodes_180 age_at_episode (HL Diagnosis rows)", g_age),
+  age_summary_row("before: raw DEMOGRAPHIC DOB at first_hl_dx_date (no mask handling)", co$naive),
+  age_summary_row("after: option a (D-AGE-1 default)", a$age_at_dx, a$age_over89),
+  age_summary_row("after: option b", b$age_at_dx, b$age_over89))
+age06$n_masked_dob <- age_fmt_n(c(NA, sum(a$dob_masked), sum(a$dob_masked), sum(b$dob_masked)))
+message("  AGE-06 before/after:")
+for (i in seq_len(nrow(age06)))
+  message(glue("    {age06$version[i]}: max {age06$max_numeric_age[i]}; n>89 {age06$n_over_89[i]}; n missing {age06$n_missing[i]}"))
+
+diffr <- age_option_diff(co$dob, co$first_hl_dx_date, co$age)
+message(glue("  D-AGE-1: option a vs b differ for {age_fmt_n(diffr$n_differ)} of {age_fmt_n(diffr$n_patients)} patients ",
+             "(masked DOB {age_fmt_n(diffr$n_masked)})"))
+dage <- data.frame(measure = c("cohort patients", "dob_masked patients", "patients whose age category differs, option a vs b"),
+                   n = age_fmt_n(c(diffr$n_patients, diffr$n_masked, diffr$n_differ)))
+src_tab <- function(x, lab) { t <- table(x$age_source); data.frame(option = lab, age_source = names(t), n = age_fmt_n(as.integer(t))) }
+cat_tab <- function(x, lab) { t <- table(x$age_cat); data.frame(option = lab, age_cat = names(t), n = age_fmt_n(as.integer(t))) }
+
+sheets$tr_masks             <- tr_counts_out
+sheets$tr_neither_age_at_dx <- nf_out
+sheets$AGE06_before_after   <- age06
+sheets$DAGE1_a_vs_b         <- dage
+sheets$age_source           <- rbind(src_tab(a, "a"), src_tab(b, "b"))
+sheets$age_category         <- rbind(cat_tab(a, "a"), cat_tab(b, "b"))
+sheets$AGE01_notes <- data.frame(note = c(
+  "Code: no script reads TR DATE_OF_BIRTH / BDATE for the cohort age; R/14 age_at_dx uses DEMOGRAPHIC.BIRTH_DATE (218-CONTEXT.md).",
+  "tr_neither_hl_nhl_dx.csv has age_at_dx as a character column and no script in R/ builds that file (probe 217); counts of 200 / 999 / >89 are in sheet tr_neither_age_at_dx.",
+  "TR DOB mask counts per table: sheet tr_masks. TR2/TR3 BDATE are DATE in DuckDB (probe 218); the '1900' text form is handled by age_dob_masked() for CSV inputs.",
+  "Origin of the DOB inside the AM 'TR analysis file' is not derivable from code; confirm with the AM file author."))
+sheets$KEY <- rbind(sheets$KEY, data.frame(
+  Field = c("cohort_rds", "cohort_rds pinned", "gantt_csv", "gantt_csv pinned",
+            "tr_neither_csv", "tr_neither_csv pinned", "TR probe", "TR age per patient"),
+  Value = c(pin_cohort$path, pin_cohort$pinned, pin_gantt$path, pin_gantt$pinned,
+            pin_neither$path, pin_neither$pinned, "218_tr_age_schema_20261209.md",
+            "row with earliest TR dx date")))
+sheets <- sheets[c("KEY", setdiff(names(sheets), "KEY"))]
 
 dir.create("output/internal", showWarnings = FALSE, recursive = TRUE)
 out <- file.path("output/internal", glue("age_masking_audit_{RUN_DATE}.xlsx"))
