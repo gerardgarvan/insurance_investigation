@@ -4757,4 +4757,29 @@ BV_CONSOLIDATION_SCT_WINDOW_DAYS <- 90L
 # ------------------------------------------------------------------------------
 AGE_MASK_OPTION <- tolower(Sys.getenv("R218_AGE_MASK_OPTION", "a"))
 stopifnot(AGE_MASK_OPTION %in% c("a", "b"))
+
+# ------------------------------------------------------------------------------
+# Phase 219 (DX-01, DX-02): confirmed HL diagnosis date and the EMM NHL decision
+# ------------------------------------------------------------------------------
+# HL_DX_DATE_RULE (env R219_HL_DX_DATE_RULE):
+#   "new" (default) = Analytic Manual: TR diagnosis date of the HL-histology record when the patient
+#         has one, else the first HL diagnosis-code date. EMM Final.Decision "Include, but don't use
+#         TR diagnosis date" -> first HL diagnosis-code date.
+#   "old" = pre-Phase 219 R/47: earlier of the DIAGNOSIS HL date and the earliest TR
+#         DATE_OF_DIAGNOSIS of any TR record.
+# TR_NHL_DECISION (env R219_NHL_DECISION): what to do with patients whose EMM Final.Decision is
+#   "NHL" (open team question; the team has not decided):
+#   "include" (default, current behaviour) or "exclude".
+# TR_BOTH_EMM_PATH (env R219_TR_BOTH_EMM): the EMM workbook; never hard-code patient IDs.
+# Helpers: R/utils/utils_hl_dx_date.R.
+# ------------------------------------------------------------------------------
+HL_DX_DATE_RULE <- tolower(Sys.getenv("R219_HL_DX_DATE_RULE", "new"))
+stopifnot(HL_DX_DATE_RULE %in% c("new", "old"))
+TR_NHL_DECISION <- tolower(Sys.getenv("R219_NHL_DECISION", "include"))
+stopifnot(TR_NHL_DECISION %in% c("include", "exclude"))
+TR_BOTH_EMM_PATH <- {
+  v <- Sys.getenv("R219_TR_BOTH_EMM", "")
+  if (nzchar(v)) v else if (is.null(CONFIG$tr_review_dir)) NULL else
+    file.path(CONFIG$tr_review_dir, "tr_both_hl_nhl_dx_EMM.xlsx")
+}
 # ==============================================================================

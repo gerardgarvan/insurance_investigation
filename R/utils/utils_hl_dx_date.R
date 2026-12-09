@@ -1,0 +1,288 @@
+# ==============================================================================
+# utils_hl_dx_date.R -- Phase 219: confirmed HL diagnosis date (DX-01, DX-02) and cohort guards
+# ==============================================================================
+# Pure functions: no file I/O, no DuckDB, no patient-level output. Auto-sourced by R/00_config.R.
+#
+# Analytic Manual rule (AM-R06): the confirmed HL diagnosis date is the TR diagnosis date of the
+# HL-histology record when the patient has one; otherwise the first date with an HL diagnosis code
+# (DIAGNOSIS C81 / 201.x). The old R/47 rule took the earlier of the DIAGNOSIS HL date and the
+# earliest TR DATE_OF_DIAGNOSIS of ANY TR record (any cancer, TR1 only).
+#
+# TR columns (probe .planning/schemas/217_tr_histology_schema_20261209.md; TR1 vs TR2/TR3):
+#   TUMOR_REGISTRY1: HISTOLOGICAL_TYPE, DATE_OF_DIAGNOSIS
+#   TUMOR_REGISTRY2/3: MORPH, BEHAV, DXDATE      (TUMOR_REGISTRY_ALL is the row-bind of the three)
+#
+# EMM Final.Decision (tr_both_hl_nhl_dx_EMM.xlsx, 11 patients with HL and NHL; values from the
+# 217 HiPerGator run, 2026-12-09). Held as constants; any other non-blank value stops the run.
+# ==============================================================================
+
+HLDX_EMM_ID       <- "ID"
+HLDX_EMM_DECISION <- "Final.Decision"
+HLDX_EMM_SHEET    <- "tr_both_hl_nhl_dx"
+HLDX_DEC_BOTH     <- "Both"
+HLDX_DEC_FIRSTCODE <- "Include, but don't use TR diagnosis date"
+HLDX_DEC_NHL      <- "NHL"
+HLDX_DAY_BANDS    <- c("1-30 days", "31-180 days", "181-365 days", ">365 days")
+
+#' Normalise Final.Decision labels (trim, collapse spaces, curly apostrophes, case) to a class.
+#' @return character: "both" | "first_code" | "nhl" | "none" (NA/blank). Unknown labels stop.
+hl_dx_decision_class <- function(x) {
+  norm <- function(s) {
+    s <- as.character(s)
+    s <- gsub("[‘’ʼ]", "'", s)
+    s <- gsub("\\s+", " ", trimws(s))
+    tolower(s)
+  }
+  v <- norm(x)
+  blank <- is.na(v) | !nzchar(v)
+  cls <- rep("none", length(v))
+  cls[!blank & v == norm(HLDX_DEC_BOTH)]      <- "both"
+  cls[!blank & v == norm(HLDX_DEC_FIRSTCODE)] <- "first_code"
+  cls[!blank & v == norm(HLDX_DEC_NHL)]       <- "nhl"
+  unknown <- !blank & cls == "none"
+  if (any(unknown))
+    stop("hl_dx_decision_class: unrecognised Final.Decision label(s): ",
+         paste(sort(unique(as.character(x)[unknown])), collapse = " | "),
+         ". Known: ", paste(c(HLDX_DEC_BOTH, HLDX_DEC_FIRSTCODE, HLDX_DEC_NHL), collapse = " | "))
+  cls
+}
+
+#' Per-patient decision table from the EMM sheet (one row per ID).
+#' @param emm data frame with ID and Final.Decision columns
+#' @return tibble(ID, decision_class). A patient with conflicting decisions stops the run.
+hl_dx_decisions_from_emm <- function(emm) {
+  if (!all(c(HLDX_EMM_ID, HLDX_EMM_DECISION) %in% names(emm)))
+    stop("EMM sheet lacks ", paste(setdiff(c(HLDX_EMM_ID, HLDX_EMM_DECISION), names(emm)), collapse = ", "),
+         ". Available: ", paste(names(emm), collapse = ", "))
+  d <- dplyr::tibble(ID = as.character(emm[[HLDX_EMM_ID]]),
+                     decision_class = hl_dx_decision_class(emm[[HLDX_EMM_DECISION]]))
+  d <- d[!is.na(d$ID) & nzchar(d$ID), , drop = FALSE]
+  d <- dplyr::distinct(d)
+  dup <- d$ID[duplicated(d$ID)]
+  if (length(dup) > 0L)
+    stop("EMM has ", length(unique(dup)), " patient(s) with more than one distinct Final.Decision")
+  d
+}
+
+#' Long TR record table: one row per registry row per histology column.
+#' @param tr data frame with ID and any of HISTOLOGICAL_TYPE, MORPH, DATE_OF_DIAGNOSIS, DXDATE
+#' @param sentinel_cutoff dates before this are treated as missing for date_tr
+#' @return tibble(ID, hist4, date_legacy, date_tr). date_legacy = DATE_OF_DIAGNOSIS as is (old R/47
+#'   rule); date_tr = coalesce(DATE_OF_DIAGNOSIS, DXDATE), sentinel dates set to NA.
+hl_dx_tr_records <- function(tr, sentinel_cutoff = as.Date("1910-01-01")) {
+  stopifnot(is.data.frame(tr), "ID" %in% names(tr))
+  n <- nrow(tr)
+  col <- function(nm) if (nm %in% names(tr)) tr[[nm]] else rep(NA, n)
+  d_doi <- as.Date(col("DATE_OF_DIAGNOSIS"))
+  d_dx  <- as.Date(col("DXDATE"))
+  d_tr  <- dplyr::coalesce(d_doi, d_dx)
+  d_tr[!is.na(d_tr) & d_tr < sentinel_cutoff] <- as.Date(NA)
+  one <- function(codes) dplyr::tibble(
+    ID = as.character(tr$ID),
+    hist4 = normalize_tr_histology_code(codes)$hist4,
+    date_legacy = d_doi, date_tr = d_tr)
+  has_h <- "HISTOLOGICAL_TYPE" %in% names(tr); has_m <- "MORPH" %in% names(tr)
+  out <- dplyr::bind_rows(
+    if (has_h) one(tr$HISTOLOGICAL_TYPE),
+    if (has_m) one(tr$MORPH),
+    if (!has_h && !has_m) one(rep(NA_character_, n)))
+  out[!is.na(out$ID), , drop = FALSE]
+}
+
+#' Resolve the HL diagnosis date per patient under the old and the new rule.
+#' @param dx_dates tibble(ID, first_dx_date_diagnosis): first HL-code date (already sentinel-filtered)
+#' @param tr_rec output of hl_dx_tr_records()
+#' @param hl_codes 4-digit TR HL histology codes (ICD_CODES$tr_hl_histology)
+#' @param decisions NULL or tibble(ID, decision_class) from hl_dx_decisions_from_emm()
+#' @param rule "new" (AM-R06) or "old" (R/47 pre-Phase 219): which rule fills first_hl_dx_date
+#' @return tibble(ID, first_hl_dx_date, first_hl_dx_source, hl_dx_date_path, date_old, source_old,
+#'   date_new, source_new). Sources: "TUMOR_REGISTRY" | "DIAGNOSIS" | "Both" | NA.
+#'   Paths (new rule): tr_hl_record | code_first | emm_both_tr_hl | emm_first_code | none.
+resolve_hl_dx_date <- function(dx_dates, tr_rec, hl_codes, decisions = NULL, rule = c("new", "old")) {
+  rule <- match.arg(rule)
+  stopifnot(all(c("ID", "first_dx_date_diagnosis") %in% names(dx_dates)),
+            all(c("ID", "hist4", "date_legacy", "date_tr") %in% names(tr_rec)))
+  dx <- dplyr::tibble(ID = as.character(dx_dates$ID), code_date = as.Date(dx_dates$first_dx_date_diagnosis))
+  tr_any <- tr_rec |>
+    dplyr::group_by(ID) |>
+    dplyr::summarise(tr_any_date = if (all(is.na(date_legacy))) as.Date(NA) else min(date_legacy, na.rm = TRUE),
+                     .groups = "drop")
+  tr_hl <- tr_rec |>
+    dplyr::filter(hist4 %in% hl_codes, !is.na(date_tr)) |>
+    dplyr::group_by(ID) |>
+    dplyr::summarise(tr_hl_date = min(date_tr), .groups = "drop")
+  dec <- if (is.null(decisions)) dplyr::tibble(ID = character(), decision_class = character()) else
+    dplyr::transmute(decisions, ID = as.character(ID), decision_class)
+  d <- dx |>
+    dplyr::full_join(tr_any, by = "ID") |>
+    dplyr::full_join(tr_hl, by = "ID") |>
+    dplyr::left_join(dec, by = "ID") |>
+    dplyr::mutate(decision_class = dplyr::coalesce(decision_class, "none"))
+
+  # old rule: earlier of DIAGNOSIS HL date and earliest DATE_OF_DIAGNOSIS of any TR record
+  d$date_old <- pmin(d$code_date, d$tr_any_date, na.rm = TRUE)
+  d$source_old <- dplyr::case_when(
+    is.na(d$code_date) & !is.na(d$tr_any_date) ~ "TUMOR_REGISTRY",
+    !is.na(d$code_date) & is.na(d$tr_any_date) ~ "DIAGNOSIS",
+    !is.na(d$code_date) & !is.na(d$tr_any_date) & d$code_date == d$tr_any_date ~ "Both",
+    !is.na(d$code_date) & !is.na(d$tr_any_date) & d$code_date < d$tr_any_date ~ "DIAGNOSIS",
+    !is.na(d$code_date) & !is.na(d$tr_any_date) & d$tr_any_date < d$code_date ~ "TUMOR_REGISTRY",
+    TRUE ~ NA_character_)
+
+  # new rule
+  use_first_code <- d$decision_class == "first_code"
+  use_tr <- !use_first_code & !is.na(d$tr_hl_date)
+  d$date_new <- dplyr::case_when(use_first_code ~ d$code_date,
+                                 use_tr ~ d$tr_hl_date,
+                                 TRUE ~ d$code_date)
+  d$source_new <- dplyr::case_when(is.na(d$date_new) ~ NA_character_,
+                                   use_first_code ~ "DIAGNOSIS",
+                                   use_tr ~ "TUMOR_REGISTRY",
+                                   TRUE ~ "DIAGNOSIS")
+  d$path_new <- dplyr::case_when(use_first_code & !is.na(d$date_new) ~ "emm_first_code",
+                                 use_first_code ~ "none",
+                                 use_tr & d$decision_class == "both" ~ "emm_both_tr_hl",
+                                 use_tr ~ "tr_hl_record",
+                                 !is.na(d$code_date) ~ "code_first",
+                                 TRUE ~ "none")
+  d <- d[!is.na(d$ID), , drop = FALSE]
+  sel_new <- rule == "new"
+  dplyr::tibble(
+    ID = d$ID,
+    first_hl_dx_date = if (sel_new) d$date_new else d$date_old,
+    first_hl_dx_source = if (sel_new) d$source_new else d$source_old,
+    hl_dx_date_path = if (sel_new) d$path_new else "old_min_any_tr",
+    date_old = d$date_old, source_old = d$source_old,
+    date_new = d$date_new, source_new = d$source_new)
+}
+
+#' Direction and size band of the date change (new minus old, days).
+#' @return tibble(ID, direction, band). direction: unchanged | earlier | later | gained | lost | no_date.
+hl_dx_date_change_class <- function(res) {
+  o <- as.Date(res$date_old); n <- as.Date(res$date_new)
+  diff <- as.numeric(n - o)
+  direction <- dplyr::case_when(is.na(o) & is.na(n) ~ "no_date",
+                                is.na(o) & !is.na(n) ~ "gained",
+                                !is.na(o) & is.na(n) ~ "lost",
+                                diff == 0 ~ "unchanged",
+                                diff < 0 ~ "earlier",
+                                TRUE ~ "later")
+  a <- abs(diff)
+  band <- dplyr::case_when(!direction %in% c("earlier", "later") ~ NA_character_,
+                           a <= 30 ~ HLDX_DAY_BANDS[1], a <= 180 ~ HLDX_DAY_BANDS[2],
+                           a <= 365 ~ HLDX_DAY_BANDS[3], TRUE ~ HLDX_DAY_BANDS[4])
+  dplyr::tibble(ID = as.character(res$ID), direction = direction, band = band)
+}
+
+.hldx_fmt <- function(n) ifelse(n >= 1 & n <= 10, "<11", formatC(n, format = "d", big.mark = ","))
+
+#' Direction x band x site counts of date changes. 1-10 -> "<11"; the ALL row of a direction/band
+#' group is also shown as "<11" when any site cell of that group is suppressed (so the masked
+#' cell cannot be derived by subtraction).
+#' @param site_map data frame ID, site
+#' @return tibble(direction, band, site, n, n_display); band NA for non-band directions (shown "")
+hl_dx_date_change_by_site <- function(res, site_map) {
+  cls <- hl_dx_date_change_class(res)
+  sm <- site_map |> dplyr::mutate(ID = as.character(ID), site = as.character(site)) |>
+    dplyr::distinct(ID, .keep_all = TRUE)
+  cls$site <- sm$site[match(cls$ID, sm$ID)]
+  cls$site[is.na(cls$site)] <- "Not in DEMOGRAPHIC"
+  cls$band[is.na(cls$band)] <- ""
+  by_site <- cls |> dplyr::count(direction, band, site, name = "n")
+  all_row <- cls |> dplyr::count(direction, band, name = "n") |> dplyr::mutate(site = "ALL")
+  out <- dplyr::bind_rows(all_row, by_site)
+  out$n_display <- .hldx_fmt(out$n)
+  masked_site <- by_site |> dplyr::filter(n >= 1, n <= 10) |> dplyr::distinct(direction, band) |>
+    dplyr::mutate(any_masked = TRUE)
+  out <- out |> dplyr::left_join(masked_site, by = c("direction", "band")) |>
+    dplyr::mutate(n_display = ifelse(site == "ALL" & !is.na(any_masked) & n > 10, "<11", n_display)) |>
+    dplyr::select(-any_masked)
+  out[order(out$direction, out$band, out$site != "ALL", out$site), ]
+}
+
+#' Apply the NHL Final.Decision switch to a cohort ID set (DX-01).
+#' @param cohort_ids IDs of the cohort under the current rules
+#' @param decisions tibble(ID, decision_class)
+#' @param nhl_option "include" (default, current behaviour) or "exclude"
+#' @return list(ids = cohort after the switch, excluded = IDs removed by the switch)
+apply_nhl_decision_switch <- function(cohort_ids, decisions, nhl_option = c("include", "exclude")) {
+  nhl_option <- match.arg(nhl_option)
+  cohort_ids <- unique(as.character(cohort_ids))
+  nhl_ids <- if (is.null(decisions)) character(0) else
+    as.character(decisions$ID[decisions$decision_class == "nhl"])
+  excl <- if (nhl_option == "exclude") intersect(cohort_ids, nhl_ids) else character(0)
+  list(ids = setdiff(cohort_ids, excl), excluded = excl)
+}
+
+#' DX-03: no patient with a TR HL diagnosis (new lists) in DEMOGRAPHIC is missing from the cohort,
+#' except those removed by the NHL decision switch. Stops on violation (counts only in the message).
+#' @return invisible list(n_tr_hl_in_demog, n_in_cohort, n_excluded_by_switch)
+assert_tr_hl_not_excluded <- function(cohort_ids, tr_hl_ids, demog_ids, switch_excluded = character(0)) {
+  tr_hl <- intersect(unique(as.character(tr_hl_ids)), unique(as.character(demog_ids)))
+  missing <- setdiff(tr_hl, c(as.character(cohort_ids), as.character(switch_excluded)))
+  if (length(missing) > 0L)
+    stop("DX-03 violated: ", length(missing), " TR-HL patient(s) in DEMOGRAPHIC are not in the cohort ",
+         "and were not removed by the NHL decision switch")
+  invisible(list(n_tr_hl_in_demog = length(tr_hl),
+                 n_in_cohort = length(intersect(tr_hl, as.character(cohort_ids))),
+                 n_excluded_by_switch = length(intersect(tr_hl, as.character(switch_excluded)))))
+}
+
+#' DX-04: chemo-path guard. Membership is a function of (rule A ids, TR flags, DEMOGRAPHIC, NHL
+#' decisions) only. Re-derives the cohort from those inputs and stops if a chemo-designated ID that
+#' is in none of the diagnosis-based sets (rule A, TR-HL) appears in the cohort.
+#' @param cohort_ids cohort IDs
+#' @param rule_a_ids IDs meeting rule A (>= 2 HL diagnosis encounters)
+#' @param tr_hl_ids TR HL IDs
+#' @param chemo_ids IDs designated by any chemo path (ever_abvd / ever_avd / any chemo flag)
+#' @param neither_ids IDs with neither HL nor NHL in the TR (the 127 under the new lists)
+#' @return list(n_chemo_not_dx_based, n_chemo_not_dx_in_cohort, n_neither, n_neither_in_cohort,
+#'   n_neither_meet_rule_a)
+assert_cohort_independent_of_chemo <- function(cohort_ids, rule_a_ids, tr_hl_ids, chemo_ids, neither_ids) {
+  cohort_ids <- as.character(cohort_ids)
+  dx_based <- union(as.character(rule_a_ids), as.character(tr_hl_ids))
+  chemo_only <- setdiff(unique(as.character(chemo_ids)), dx_based)
+  entered <- intersect(chemo_only, cohort_ids)
+  if (length(entered) > 0L)
+    stop("DX-04 violated: ", length(entered), " patient(s) in the cohort have a chemo designation but ",
+         "neither rule A nor a TR HL diagnosis")
+  neither <- unique(as.character(neither_ids))
+  list(n_chemo_not_dx_based = length(chemo_only),
+       n_chemo_not_dx_in_cohort = length(entered),
+       n_neither = length(neither),
+       n_neither_in_cohort = length(intersect(neither, cohort_ids)),
+       n_neither_meet_rule_a = length(intersect(neither, as.character(rule_a_ids))))
+}
+
+#' Old vs new cohort and date waterfall by site (DX-05).
+#' @param old_ids,new_ids cohort IDs before / after
+#' @param res output of resolve_hl_dx_date() (date_old, date_new)
+#' @param site_map data frame ID, site
+#' @return tibble(step, site, n, n_display): old, gained, lost, new, dates_changed (patients in both
+#'   cohorts whose date_old != date_new, incl. gained/lost dates). ALL row masked when any site
+#'   cell of the step is masked and ALL > 10.
+hl_dx_cohort_date_waterfall <- function(old_ids, new_ids, res, site_map) {
+  old_ids <- unique(as.character(old_ids)); new_ids <- unique(as.character(new_ids))
+  cls <- hl_dx_date_change_class(res)
+  changed <- cls$ID[!cls$direction %in% c("unchanged", "no_date")]
+  sets <- list(old = old_ids, gained = setdiff(new_ids, old_ids), lost = setdiff(old_ids, new_ids),
+               new = new_ids, dates_changed = intersect(intersect(old_ids, new_ids), changed))
+  sm <- site_map |> dplyr::mutate(ID = as.character(ID), site = as.character(site)) |>
+    dplyr::distinct(ID, .keep_all = TRUE)
+  rows <- lapply(names(sets), function(s) {
+    ids <- sets[[s]]
+    site <- sm$site[match(ids, sm$ID)]; site[is.na(site)] <- "Not in DEMOGRAPHIC"
+    bs <- as.data.frame(table(site), stringsAsFactors = FALSE)
+    dplyr::bind_rows(dplyr::tibble(site = "ALL", n = length(ids)),
+                     dplyr::tibble(site = as.character(bs$site), n = as.numeric(bs$Freq))) |>
+      dplyr::mutate(step = s)
+  })
+  out <- dplyr::bind_rows(rows)
+  out$n_display <- .hldx_fmt(out$n)
+  any_masked <- out |> dplyr::filter(site != "ALL", n >= 1, n <= 10) |> dplyr::distinct(step) |>
+    dplyr::mutate(am = TRUE)
+  out <- out |> dplyr::left_join(any_masked, by = "step") |>
+    dplyr::mutate(n_display = ifelse(site == "ALL" & !is.na(am) & n > 10, "<11", n_display)) |>
+    dplyr::select(step, site, n, n_display)
+  out
+}

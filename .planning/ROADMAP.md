@@ -1304,7 +1304,7 @@ Plans:
   2. Cohort assertion and R/88 test: no TR HL patient excluded
   3. Chemo-path guard assertion with count
   4. Waterfall old vs new by site, `<11` suppressed
-**Plans**: TBD (not yet planned)
+**Plans**: 1 plan (219-01 code complete locally; HiPerGator run of R/219 pending)
 
 ### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
 **Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.

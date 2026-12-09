@@ -238,28 +238,27 @@ dx_dates <- get_pcornet_table("DIAGNOSIS") %>%
   summarise(first_dx_date_diagnosis = min(DX_DATE, na.rm = TRUE), .groups = "drop") %>%
   collect()
 
-# Get earliest from TUMOR_REGISTRY_ALL (consolidated in 01_load_pcornet.R)
+# Phase 219 (DX-02): same single helper as R/47 (R/utils/utils_hl_dx_date.R). HL_DX_DATE_RULE "new"
+# = TR date of the HL-histology record, else first HL-code date; "old" = earlier of the two sources
+# using the earliest TR date of any record. (Before Phase 219 this block preferred the earliest TR
+# date of any record over the DIAGNOSIS date, a third variant.)
 tr_tbl <- tryCatch(get_pcornet_table("TUMOR_REGISTRY_ALL"), error = function(e) NULL)
-if (!is.null(tr_tbl) &&
-  "DATE_OF_DIAGNOSIS" %in% colnames(tr_tbl)) {
-  tr_dates <- tr_tbl %>%
-    filter(!is.na(DATE_OF_DIAGNOSIS)) %>%
-    group_by(ID) %>%
-    summarise(first_dx_date_tr = min(DATE_OF_DIAGNOSIS, na.rm = TRUE), .groups = "drop") %>%
-    collect()
+if (!is.null(tr_tbl)) {
+  tr_rec <- hl_dx_tr_records(
+    tr_tbl %>% select(any_of(c("ID", "HISTOLOGICAL_TYPE", "MORPH", "DATE_OF_DIAGNOSIS", "DXDATE"))) %>% collect(),
+    sentinel_cutoff = SENTINEL_CUTOFF)
 } else {
-  tr_dates <- data.frame(ID = character(), first_dx_date_tr = as.Date(character()), stringsAsFactors = FALSE)
+  tr_rec <- tibble(ID = character(), hist4 = character(), date_legacy = as.Date(character()), date_tr = as.Date(character()))
 }
-
-# Combine: prefer tumor registry date; fall back to diagnosis table if no TR data
-first_dx <- dx_dates %>%
-  full_join(tr_dates, by = "ID") %>%
-  mutate(first_hl_dx_date = if_else(!is.na(first_dx_date_tr),
-    first_dx_date_tr,
-    first_dx_date_diagnosis
-  )) %>%
-  select(ID, first_hl_dx_date) %>%
-  collect()
+emm_dec_02 <- NULL
+if (HL_DX_DATE_RULE == "new") {
+  if (is.null(TR_BOTH_EMM_PATH) || !file.exists(TR_BOTH_EMM_PATH))
+    stop("[R02] EMM workbook missing (R219_TR_BOTH_EMM / CONFIG$tr_review_dir): ", TR_BOTH_EMM_PATH)
+  emm_dec_02 <- hl_dx_decisions_from_emm(openxlsx::read.xlsx(TR_BOTH_EMM_PATH, sheet = HLDX_EMM_SHEET))
+}
+first_dx <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology,
+                               decisions = emm_dec_02, rule = HL_DX_DATE_RULE) %>%
+  select(ID, first_hl_dx_date)
 
 # Nullify 1900 sentinel dates at the source (SAS/Excel epoch sentinels)
 # These are missing dates, not real diagnoses -- must be NA before any downstream use

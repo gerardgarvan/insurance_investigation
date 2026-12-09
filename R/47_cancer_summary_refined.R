@@ -157,7 +157,26 @@ sets_212 <- apply_cohort_rule_v315(dx2$ID, ids_tr_hl_212, ids_tr_nhl_212, ids_ol
 for (s_nm in names(COHORT_WATERFALL_STEPS)) {
   message(glue("  {s_nm}: {format(length(sets_212[[s_nm]]), big.mark=',')}"))
 }
-confirmed_patients <- tibble(ID = sets_212$new)
+
+# Phase 219 (DX-01): EMM Final.Decision for the patients with both HL and NHL in the TR.
+# Read from CONFIG path (TR_BOTH_EMM_PATH); never hard-coded IDs. "NHL" decision: TR_NHL_DECISION
+# switch (default include = current behaviour; open team question).
+emm_decisions_219 <- NULL
+if (HL_DX_DATE_RULE == "new" || TR_NHL_DECISION == "exclude") {
+  if (is.null(TR_BOTH_EMM_PATH) || !file.exists(TR_BOTH_EMM_PATH))
+    stop("[R47] EMM workbook missing (R219_TR_BOTH_EMM / CONFIG$tr_review_dir): ", TR_BOTH_EMM_PATH)
+  emm_decisions_219 <- hl_dx_decisions_from_emm(
+    openxlsx::read.xlsx(TR_BOTH_EMM_PATH, sheet = HLDX_EMM_SHEET))
+  message(glue("  EMM decisions ({basename(TR_BOTH_EMM_PATH)}): both={sum(emm_decisions_219$decision_class == 'both')}; ",
+               "first_code={sum(emm_decisions_219$decision_class == 'first_code')}; ",
+               "nhl={sum(emm_decisions_219$decision_class == 'nhl')}; none={sum(emm_decisions_219$decision_class == 'none')}"))
+}
+nhl_sw_219 <- apply_nhl_decision_switch(sets_212$new, emm_decisions_219, TR_NHL_DECISION)
+message(glue("  TR_NHL_DECISION = {TR_NHL_DECISION}: removed by the NHL decision switch: {fmt_sup(length(nhl_sw_219$excluded))}"))
+# DX-03: no TR-HL patient in DEMOGRAPHIC is excluded, other than by the NHL decision switch.
+dx03_219 <- assert_tr_hl_not_excluded(nhl_sw_219$ids, ids_tr_hl_212, ids_demog_212, nhl_sw_219$excluded)
+message(glue("  DX-03 OK: TR-HL in DEMOGRAPHIC {fmt_sup(dx03_219$n_tr_hl_in_demog)}; in cohort {fmt_sup(dx03_219$n_in_cohort)}; removed by NHL switch {fmt_sup(dx03_219$n_excluded_by_switch)}"))
+confirmed_patients <- tibble(ID = nhl_sw_219$ids)
 
 message(glue("Confirmed HL cohort: {format(nrow(confirmed_patients), big.mark=',')} patients (v3.15 rule: 2 HL encounters, TR-HL added, TR-NHL-only removed)"))
 
@@ -185,40 +204,36 @@ dx_dates <- dx_hl %>%
 n_dx_hl_ids_212 <- n_distinct(as.character(dx_hl$ID))
 message(glue("  DIAGNOSIS: {format(nrow(dx_dates), big.mark=',')} of {format(n_dx_hl_ids_212, big.mark=',')} patients with HL rows have a usable date (COALESCE(DX_DATE, ADMIT_DATE), same key as Rule A)"))
 
-# TUMOR_REGISTRY earliest DATE_OF_DIAGNOSIS per patient
+# Phase 219 (DX-02, AM-R06): the TR date comes from the HL-histology record (HL_DX_DATE_RULE = "new");
+# "old" reproduces the earlier rule (earliest TR DATE_OF_DIAGNOSIS of any record, TR1 column only).
+# Columns: ID, HISTOLOGICAL_TYPE (TR1), MORPH (TR2/3), DATE_OF_DIAGNOSIS (TR1), DXDATE (TR2/3)
+# (.planning/schemas/217_tr_histology_schema_20261209.md). Helpers: R/utils/utils_hl_dx_date.R.
 tr_tbl <- tryCatch(get_pcornet_table("TUMOR_REGISTRY_ALL"), error = function(e) NULL)
-if (!is.null(tr_tbl) && "DATE_OF_DIAGNOSIS" %in% colnames(tr_tbl)) {
-  tr_dates <- tr_tbl %>%
-    filter(!is.na(DATE_OF_DIAGNOSIS)) %>%
-    group_by(ID) %>%
-    summarise(first_dx_date_tr = min(DATE_OF_DIAGNOSIS, na.rm = TRUE), .groups = "drop") %>%
-    collect() %>%
-    mutate(ID = as.character(ID))
-  message(glue("  TUMOR_REGISTRY: {format(nrow(tr_dates), big.mark=',')} patients with diagnosis dates"))
+if (!is.null(tr_tbl)) {
+  tr_raw <- tr_tbl %>%
+    select(any_of(c("ID", "HISTOLOGICAL_TYPE", "MORPH", "DATE_OF_DIAGNOSIS", "DXDATE"))) %>%
+    collect()
+  tr_rec <- hl_dx_tr_records(tr_raw, sentinel_cutoff = SENTINEL_CUTOFF)
+  message(glue("  TUMOR_REGISTRY: {format(n_distinct(tr_rec$ID), big.mark=',')} patients, {format(nrow(tr_rec), big.mark=',')} record-code rows"))
 } else {
-  tr_dates <- data.frame(ID = character(), first_dx_date_tr = as.Date(character()), stringsAsFactors = FALSE)
-  message("  TUMOR_REGISTRY: table not found or missing DATE_OF_DIAGNOSIS column")
+  tr_rec <- tibble(ID = character(), hist4 = character(), date_legacy = as.Date(character()), date_tr = as.Date(character()))
+  message("  TUMOR_REGISTRY: table not found")
+}
+# IDs with a usable TR date under the active rule (used by the expected-NA guard in Section 6).
+ids_fc_219 <- if (is.null(emm_decisions_219)) character(0) else
+  emm_decisions_219$ID[emm_decisions_219$decision_class == "first_code"]
+tr_dates <- if (HL_DX_DATE_RULE == "new") {
+  tr_rec %>% filter(hist4 %in% ICD_CODES$tr_hl_histology, !is.na(date_tr), !ID %in% ids_fc_219) %>% distinct(ID)
+} else {
+  tr_rec %>% filter(!is.na(date_legacy)) %>% distinct(ID)
 }
 
-# Compute TRUE minimum with source attribution (per D-05)
-first_dx <- dx_dates %>%
-  full_join(tr_dates, by = "ID") %>%
-  mutate(
-    first_hl_dx_date = pmin(first_dx_date_diagnosis, first_dx_date_tr, na.rm = TRUE),
-    first_hl_dx_source = case_when(
-      is.na(first_dx_date_diagnosis) & !is.na(first_dx_date_tr) ~ "TUMOR_REGISTRY",
-      !is.na(first_dx_date_diagnosis) & is.na(first_dx_date_tr) ~ "DIAGNOSIS",
-      !is.na(first_dx_date_diagnosis) & !is.na(first_dx_date_tr) &
-        first_dx_date_diagnosis == first_dx_date_tr ~ "Both",
-      !is.na(first_dx_date_diagnosis) & !is.na(first_dx_date_tr) &
-        first_dx_date_diagnosis < first_dx_date_tr ~ "DIAGNOSIS",
-      !is.na(first_dx_date_diagnosis) & !is.na(first_dx_date_tr) &
-        first_dx_date_tr < first_dx_date_diagnosis ~ "TUMOR_REGISTRY",
-      TRUE ~ NA_character_
-    )
-  ) %>%
-  select(ID, first_hl_dx_date, first_hl_dx_source) %>%
-  collect()
+first_dx_res_219 <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology,
+                                       decisions = emm_decisions_219, rule = HL_DX_DATE_RULE)
+first_dx <- first_dx_res_219 %>% select(ID, first_hl_dx_date, first_hl_dx_source, hl_dx_date_path)
+n_chg_219 <- hl_dx_date_change_class(first_dx_res_219) %>%
+  filter(ID %in% as.character(confirmed_patients$ID), !direction %in% c("unchanged", "no_date")) %>% nrow()
+message(glue("  HL_DX_DATE_RULE = {HL_DX_DATE_RULE}; cohort patients whose date differs old vs new rule: {fmt_sup(n_chg_219)}"))
 
 message(glue("  Sentinel DX_DATE rows excluded upstream (before {SENTINEL_CUTOFF}) -- no post-hoc nullify needed"))
 
@@ -234,7 +249,7 @@ message(glue("  first_dx (all patients with any HL date, pre cohort restriction)
 # cohort with first_hl_dx_date from TUMOR_REGISTRY, or NA if none (D-212-08).
 confirmed_hl_cohort <- confirmed_patients %>%
   left_join(first_dx, by = "ID") %>%
-  select(ID, first_hl_dx_date, first_hl_dx_source)
+  select(ID, first_hl_dx_date, first_hl_dx_source, hl_dx_date_path)
 src_tab_212 <- table(confirmed_hl_cohort$first_hl_dx_source, useNA = "ifany")
 message(glue("  first_hl_dx_source: {paste(names(src_tab_212), src_tab_212, sep = '=', collapse = '; ')}"))
 n_na_first_212 <- sum(is.na(confirmed_hl_cohort$first_hl_dx_date))
