@@ -106,17 +106,18 @@ test_that("change classes: direction and day bands", {
   expect_equal(cl$band[2:4], c("1-30 days", "31-180 days", ">365 days"))
 })
 
-test_that("change by site: <11 suppressed, ALL masked when a site cell is masked", {
-  ids <- paste0("i", 1:30)
+test_that("change by site: small cells <11, ALL total still prints", {
+  ids <- paste0("i", 1:45)
   r <- dplyr::tibble(ID = ids, date_old = d("2015-01-01"),
-                     date_new = d("2015-01-01") + c(rep(10, 25), rep(0, 5)))
-  sm <- dplyr::tibble(ID = ids, site = c(rep("S1", 20), rep("S2", 5), rep("S3", 5)))
+                     date_new = d("2015-01-01") + c(rep(10, 25), rep(0, 20)))
+  sm <- dplyr::tibble(ID = ids, site = c(rep("S1", 20), rep("S2", 5), rep("S3", 20)))
   out <- hl_dx_date_change_by_site(r, sm)
   row <- function(dir, site) out[out$direction == dir & out$site == site, ]
-  expect_equal(row("later", "S1")$n_display, "20")
   expect_equal(row("later", "S2")$n_display, "<11")
-  expect_equal(row("later", "ALL")$n_display, "<11")          # S2 cell masked, ALL 25 > 10
-  expect_equal(row("unchanged", "S3")$n_display, "<11")
+  expect_equal(row("later", "S1")$n_display, SUPP_WORD)        # column rule: only other positive cell of the column
+  expect_equal(row("later", "ALL")$n_display, "25")           # ALL never masked because a site cell is small
+  expect_equal(row("unchanged", "ALL")$n_display, "20")
+  expect_equal(row("unchanged", "S3")$n_display, "20")
   expect_false(any(grepl("^[1-9]$|^10$", out$n_display)))
 })
 
@@ -159,38 +160,71 @@ test_that("old vs new waterfall by site: gained, lost, dates changed, suppressio
   sm <- dplyr::tibble(ID = r$ID, site = ifelse(seq_len(nrow(r)) <= 15, "S1", "S2"))
   wf <- hl_dx_cohort_date_waterfall(old, new, r, sm)
   v <- function(s, st) wf$n_display[wf$step == s & wf$site == st]
-  expect_equal(v("old", "ALL"), "30"); expect_equal(v("new", "ALL"), "<11")   # 29 vs 30: complementary
-  expect_equal(v("lost", "ALL"), "<11"); expect_equal(v("gained", "S2"), "<11")
+  expect_equal(v("old", "ALL"), "30"); expect_equal(v("new", "ALL"), "29")   # totals always print
+  expect_equal(v("lost", "ALL"), "<11"); expect_equal(v("gained", "S2"), "<11")   # ALL 2 and 1 are themselves small
   expect_equal(v("dates_changed", "ALL"), "12")
   expect_false(any(grepl("^[1-9]$|^10$", wf$n_display)))
 })
 
 # ---- Phase 219 fix: complementary suppression, dates_changed agreement, pre-window report ----------
-test_that("suppress_close_totals: second total masked when within 1-10 of an earlier one", {
-  expect_equal(suppress_close_totals(c(9179, 9179, 9177)), c("9,179", "9,179", "<11"))
-  expect_equal(suppress_close_totals(c(9179, 9179)), c("9,179", "9,179"))
-  expect_equal(suppress_close_totals(c(9179, 9100)), c("9,179", "9,100"))
-  expect_equal(suppress_close_totals(c(9179, 9169)), c("9,179", "<11"))    # diff 10
-  expect_equal(suppress_close_totals(c(9179, 9168)), c("9,179", "9,168"))  # diff 11
-  expect_equal(suppress_close_totals(c(5, 0)), c("<11", "0"))
-  expect_equal(suppress_close_totals(c(723, 723, 720)), c("723", "723", "<11"))
-  expect_equal(suppress_close_totals(c(NA, 5)), c("", "<11"))
+test_that("rule 1: a count of 1-10 prints <11; 0 and 11+ print", {
+  expect_equal(supp_cell(c(0, 1, 10, 11, 9179, NA)), c("0", "<11", "<11", "11", "9,179", ""))
 })
 
-test_that("suppress_cells_complementary: one masked cell masks the smallest other positive cell", {
-  expect_equal(suppress_cells_complementary(c(5, 30, 20, 0)), c("<11", "30", "<11", "0"))
-  expect_equal(suppress_cells_complementary(c(5, 3, 20)), c("<11", "<11", "20"))
+test_that("rule 3: totals of 11 or more are never rendered <11, whatever the other totals are", {
+  # the Phase 219 over-masking case: close totals, a total of 8,777, a cohort of 9,179
+  expect_equal(supp_cell(8777), "8,777")
+  expect_false(any(supp_cell(c(9179, 402, 222, 180, 8777)) %in% c("<11", SUPP_WORD)))
+  expect_equal(supp_cell(c(9179, 9177)), c("9,179", "9,177"))         # close totals both print
+})
+
+test_that("rule 2: derived total prints 'suppressed', never <11", {
+  expect_equal(suppress_derived_total(9170, 9), SUPP_WORD)            # exclude total, removed 9 -> hidden
+  expect_equal(suppress_derived_total(9100, 79), "9,100")             # removed 11+ -> prints
+  expect_equal(suppress_derived_total(5, 3), "<11")                   # itself small -> <11
+  expect_false(identical(suppress_derived_total(9170, 9), "<11"))
+})
+
+test_that("suppress_cells_complementary: one hidden cell hides the next-smallest, as 'suppressed'", {
+  expect_equal(suppress_cells_complementary(c(5, 30, 20, 0)), c("<11", "30", SUPP_WORD, "0"))
+  expect_equal(suppress_cells_complementary(c(5, 3, 20)), c("<11", "<11", "20"))   # two small: no extra
   expect_equal(suppress_cells_complementary(c(40, 30)), c("40", "30"))
 })
 
-test_that("waterfall: new total within 1-10 of old is masked per site and ALL", {
+test_that("suppress_table_complementary: row and column rule, totals untouched", {
+  m <- matrix(c(5, 30, 20,
+                40, 50, 60), nrow = 2, byrow = TRUE, dimnames = list(c("S1", "S2"), c("a", "b", "c")))
+  out <- suppress_table_complementary(m)
+  expect_equal(out["S1", "a"], "<11")
+  expect_equal(out["S1", "c"], SUPP_WORD)       # row S1: next-smallest (20)
+  expect_equal(out["S2", "a"], SUPP_WORD)       # column a: next-smallest (40), after the cell hidden in row 1
+  expect_equal(out["S2", "b"], "50")
+  m2 <- matrix(c(100, 200, 300, 400), 2)
+  expect_equal(as.vector(suppress_table_complementary(m2)), c("100", "200", "300", "400"))
+})
+
+test_that("by-site table: complementary applies in the small cell's row/column only; ALL and other sites print", {
+  ids <- paste0("t", 1:200)
+  r <- dplyr::tibble(ID = ids, date_old = d("2015-01-01"), date_new = d("2015-01-01"))
+  r$date_new[c(1:60, 101:105)] <- d("2015-03-01")                      # later: S1 60, S2 5
+  sm <- dplyr::tibble(ID = ids, site = c(rep("S1", 100), rep("S2", 50), rep("S3", 50)))
+  tot <- hl_dx_direction_totals(r, sm)
+  g <- function(dir, s) tot$n_display[tot$direction == dir & tot$site == s]
+  expect_equal(g("later", "S2"), "<11")
+  expect_equal(g("unchanged", "S2"), SUPP_WORD)       # row S2 has one hidden cell -> next-smallest (45)
+  # the 2x2 block is then closed by the column rule: S1 later/unchanged are hidden too
+  expect_equal(g("later", "S1"), SUPP_WORD); expect_equal(g("unchanged", "S1"), SUPP_WORD)
+  expect_equal(g("unchanged", "S3"), "50")            # S3 has no hidden cell in its row or in a closed column  expect_equal(g("later", "ALL"), "65"); expect_equal(g("unchanged", "ALL"), "135")
+})
+
+test_that("waterfall: ALL totals always print even when old and new are close", {
   old <- paste0("o", 1:200); new <- c(old[-(1:3)], "g1")           # 200 -> 198
   r <- dplyr::tibble(ID = unique(c(old, new)), date_old = d("2015-01-01"), date_new = d("2015-01-01"))
   sm <- dplyr::tibble(ID = r$ID, site = "S1")
   wf <- hl_dx_cohort_date_waterfall(old, new, r, sm)
   expect_equal(wf$n_display[wf$step == "old" & wf$site == "ALL"], "200")
-  expect_equal(wf$n_display[wf$step == "new" & wf$site == "ALL"], "<11")
-  expect_equal(wf$n_display[wf$step == "new" & wf$site == "S1"], "<11")
+  expect_equal(wf$n_display[wf$step == "new" & wf$site == "ALL"], "198")
+  expect_equal(wf$n_display[wf$step == "new" & wf$site == "S1"], "198")
 })
 
 # fixture: 100 patients, site S1 has 40 changed, site S2 has 5 changed (so the ALL 'changed' row is masked)
@@ -209,13 +243,36 @@ test_that("dates_changed: console 'changed' figure equals waterfall ALL display 
   tot <- hl_dx_direction_totals(f$res, f$sm)
   line <- hl_dx_dates_line(tot, wf)
   wf_ch <- wf$n_display[wf$step == "dates_changed" & wf$site == "ALL"]
-  expect_equal(wf_ch, "<11")                            # site S2 cell (5) masked -> ALL masked
+  expect_equal(wf_ch, "45")                             # site S2 cell (5) small, ALL 45 still prints
   expect_match(line, paste0("changed ", wf_ch, ";"), fixed = TRUE)
-  # direction ALL values are masked by the same rule, and unchanged cannot reveal them
   a <- tot[tot$site == "ALL", ]
-  expect_equal(a$n_display[a$direction == "earlier"], "<11")
-  expect_equal(a$n_display[a$direction == "unchanged"], "<11")
-  expect_false(grepl("\b45\b|\b55\b", line))
+  expect_equal(a$n_display[a$direction == "earlier"], "<11")       # the ALL cell is itself 5
+  expect_equal(a$n_display[a$direction == "later"], SUPP_WORD)     # only small cell of the ALL row -> next-smallest
+  expect_equal(a$n_display[a$direction == "unchanged"], "55")
+})
+
+test_that("Phase 219 real-size case: 402 changed (222/180), 8,777 unchanged, cohort 9,179 print in full", {
+  n <- 9179
+  ids <- paste0("r", seq_len(n))
+  res <- dplyr::tibble(ID = ids, date_old = d("2015-01-01"), date_new = d("2015-01-01"))
+  res$date_new[1:222] <- d("2014-06-01")
+  res$date_new[223:402] <- d("2015-06-01")
+  # 20 sites; the last site holds 3 of the changed patients (a small site cell)
+  site <- rep(paste0("S", 1:20), length.out = n)
+  site[1:402] <- c(rep("S1", 200), rep("S2", 199), rep("S20", 3))
+  sm <- dplyr::tibble(ID = ids, site = site)
+  wf <- hl_dx_cohort_date_waterfall(ids, ids, res, sm)
+  tot <- hl_dx_direction_totals(res, sm)
+  line <- hl_dx_dates_line(tot, wf)
+  expect_equal(wf$n_display[wf$step == "dates_changed" & wf$site == "ALL"], "402")
+  expect_equal(wf$n_display[wf$step == "new" & wf$site == "ALL"], "9,179")
+  a <- tot[tot$site == "ALL", ]
+  expect_equal(a$n_display[a$direction == "earlier"], "222")
+  expect_equal(a$n_display[a$direction == "later"], "180")
+  expect_equal(a$n_display[a$direction == "unchanged"], "8,777")        # a total of 8,777 is never <11
+  expect_false(grepl("<11|suppressed", line))
+  expect_match(line, "changed 402;", fixed = TRUE)
+  expect_false(any(c("<11", SUPP_WORD) %in% wf$n_display[wf$site == "ALL"]))
 })
 
 test_that("dates_changed: when no site cell is masked both show the true count", {
@@ -230,13 +287,13 @@ test_that("dates_changed: when no site cell is masked both show the true count",
   expect_equal(tot$n_display[tot$direction == "unchanged" & tot$site == "ALL"], "60")
 })
 
-test_that("direction totals: unchanged masked when fewer than 11 patients are not unchanged", {
+test_that("direction totals: a small ALL cell is <11 and its row partner is 'suppressed' (cohort total printed)", {
   ids <- paste0("v", 1:100)
   res <- dplyr::tibble(ID = ids, date_old = d("2015-01-01"), date_new = d("2015-01-01"))
   res$date_new[1:4] <- d("2015-03-01")
   tot <- hl_dx_direction_totals(res, dplyr::tibble(ID = ids, site = "S1"))
-  expect_equal(tot$n_display[tot$direction == "unchanged" & tot$site == "ALL"], "<11")
   expect_equal(tot$n_display[tot$direction == "later" & tot$site == "ALL"], "<11")
+  expect_equal(tot$n_display[tot$direction == "unchanged" & tot$site == "ALL"], SUPP_WORD)
 })
 
 test_that("tr records carry date basis; new_tr_basis shows DXDATE-only dates (cause of 'earlier')", {
@@ -271,7 +328,8 @@ test_that("pre-window summary: counts before study start, year bands, before fir
   expect_equal(g("new", "patients with a date"), "60")
   expect_equal(g("new", "date before study start"), "38")
   expect_equal(g("new", "date before study start", "<1 year"), "20")
-  expect_equal(g("new", "date before study start", "2-<5 years"), "<11")   # 15, masked: only one band cell (3) is small
+  expect_equal(g("new", "date before study start", "2-<5 years"), SUPP_WORD)   # 15: only one band cell (3) is small -> next-smallest hidden
+  expect_equal(g("new", "date before study start"), "38")                 # the total still prints
   expect_equal(g("new", "date before study start", ">=10 years"), "<11")
   expect_equal(g("new", "date before study start", "1-<2 years"), "0")
   expect_equal(g("old", "date before study start"), "<11")

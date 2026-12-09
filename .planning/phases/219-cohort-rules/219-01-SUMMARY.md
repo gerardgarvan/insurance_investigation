@@ -91,3 +91,44 @@ After sync: `source("R/88_smoke_test_comprehensive.R", local = new.env(parent = 
 source("R/219_cohort_rules_report.R", local = new.env(parent = globalenv()))
 ```
 Paste back (about 12 lines): `cohort old ...`, `DX-03 OK`, `dates:` (both lines), `earlier-date basis:`, `before 2012-01-01:` (old/new, before first encounter), `waterfall ... dates_changed`. Open sheets `pre_window_dates` and `date_change_totals`; paste `pre_window_dates` (about 20 rows).
+
+---
+
+## Fix round 2 (after second HiPerGator run: over-masking; R/88 Phase 213 check)
+
+### (1) Suppression rules corrected (`R/utils/utils_complementary_suppression.R`, `R/utils/utils_hl_dx_date.R`, `R/219_cohort_rules_report.R`)
+- Run showed `cohort 9,179; changed <11; earlier=<11; later=<11; unchanged=<11; new (NHL exclude) <11` where the true values are 9,179; 402; 222; 180; 8,777. Cause: `suppress_close_totals()` hid any total within 1-10 of another total, and the ALL row was hidden whenever any site cell was small.
+- Rules now: a count of 1-10 prints `<11`; a value hidden only to block derivation prints `suppressed` (`SUPP_WORD`), never `<11`; overall, row and column totals of 11 or more always print.
+- `suppress_close_totals()` removed. New: `suppress_derived_total()` (include total minus a removed count of 1-10 prints `suppressed`), `suppress_table_complementary()` (matrix rule: a row or column with exactly one hidden cell also hides its next-smallest positive cell, repeated until stable; totals untouched), `suppress_cells_complementary()` (one-row case).
+- Applied: `hl_dx_date_change_by_site()` and `hl_dx_direction_totals()` (site x direction/band table; ALL row is its own group, ALL totals not masked by site cells), `hl_dx_cohort_date_waterfall()` (ALL prints; complementary within the site cells of one step), `hl_dx_pre_window_summary()` (totals print; year bands per rule), console lines in R/219, `nhl_decision` sheet.
+- NHL switch: include total prints; exclude total prints `suppressed` when the removed count is 1-10, else the number. Console line `new (NHL exclude)` and DX-03 `exclude: in cohort` follow this.
+- Waterfall `dates_changed` ALL row now shows 402 (test with 9,179 / 222 / 180 / 8,777 and a 3-patient site cell).
+- Known limit: waterfall steps are not a partition, so no row rule is applied across old/gained/lost/new within a site; a site `gained` or `lost` of 1-10 with `old` and `new` shown can be derived from `new - old` when the other is 0. Not changed: the specified rule is by-site row/column only.
+- Tests (`test-219-hl-dx-date.R`): rule 1 (`<11`), rule 3 (8,777 never `<11`; close totals print), rule 2 (`suppressed`, not `<11`), cells helper, matrix helper, by-site table, waterfall ALL prints, real-size case. 0 failures.
+
+### (2) R/88 Phase 213 check "R/47 saves the cohort with 3 columns ID, first_hl_dx_date, first_hl_dx_source"
+- Cause: Phase 219 added `hl_dx_date_path` to the `select()` that builds `confirmed_hl_cohort` in R/47 Section 6 (4 columns).
+- Readers checked (grep of `confirmed_hl_cohort.rds` in R/, excluding .bak): R/14, R/31, R/32, R/34, R/48, R/49, R/52, R/53, R/59, R/77, R/142, R/177, R/202, R/203, R/208, R/212, R/218, R/tools/213_chain_checks.R. None reads `hl_dx_date_path`; R/53 drops `first_hl_dx_date`/`first_hl_dx_source` by name, so an extra column would have flowed into its joins.
+- Chosen: restore the 3-column contract. R/47 saves `ID, first_hl_dx_date, first_hl_dx_source`; `hl_dx_date_path` goes to `output/internal/hl_dx_date_path.rds` (ID, path; patient level, internal only). Delivered outputs are unaffected: the rds columns are as before Phase 219. R/88 check unchanged and now matches. The other nine R/88 failures untouched.
+- Not run here: R/88 itself (needs the full repo state); the check is a string match on R/47 and the string is present.
+
+### (3) Open team decision: registry dates before the data window
+- The 222 earlier dates all come from `DXDATE` in TUMOR_REGISTRY2 and 3, which the old rule did not read.
+- Confirmed HL date before 2012-01-01: 191 under the old rule, 301 under the new rule.
+- Confirmed HL date before the patient's first encounter: 300 old, 413 new.
+- **Open decision (team):** should registry dates before the data window (2012-01-01) or before the first encounter be accepted as the confirmed HL diagnosis date? Not decided; `HL_DX_PRE_WINDOW` stays `separate` (report only), no date or membership changed.
+
+### Verification (local)
+- `tools/rcheck.sh parse`: R/47, R/219, utils_hl_dx_date, utils_complementary_suppression, test file OK. `test 219`: 0 failures. `test tr-histology`: 0 failures.
+
+### Assumptions (headless run, fix round 2)
+- The ALL row of a by-site table is treated as one group: if exactly one of its cells is 1-10, its next-smallest cell prints `suppressed` (the cohort total is printed on the console, so a lone small cell would otherwise be derivable). With 402 / 222 / 180 / 8,777 no ALL cell is small, so nothing is hidden there.
+- Cascade: hiding a cell by the row rule can leave a column with one hidden cell; the column rule then hides its next-smallest too, until stable.
+
+## PENDING HIPERGATOR (fix round 2)
+```r
+# module load R/4.5; R --no-save   (repo root; sync first)
+source("R/47_cancer_summary_refined.R", local = new.env(parent = globalenv()))   # only if rerunning R/47 is planned (Phase 220)
+source("R/219_cohort_rules_report.R", local = new.env(parent = globalenv()))
+```
+Paste back: the `cohort old ...` and `dates:` lines (expect 9,179 / `changed 402; earlier=222; later=180; unchanged=8,777`, exclude total as number or `suppressed`), and `waterfall (NHL include) dates_changed: ALL`.

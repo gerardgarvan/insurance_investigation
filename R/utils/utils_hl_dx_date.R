@@ -185,11 +185,8 @@ hl_dx_date_change_class <- function(res) {
   dplyr::tibble(ID = as.character(res$ID), direction = direction, band = band)
 }
 
-.hldx_fmt <- function(n) ifelse(n >= 1 & n <= 10, "<11", formatC(n, format = "d", big.mark = ","))
-
-#' Direction x band x site counts of date changes. 1-10 -> "<11"; the ALL row of a direction/band
-#' group is also shown as "<11" when any site cell of that group is suppressed (so the masked
-#' cell cannot be derived by subtraction).
+#' Direction x band x site counts of date changes. 1-10 -> "<11". If a site row or a (direction, band)
+#' column has exactly one hidden cell, its next-smallest cell prints "suppressed". ALL totals always print.
 #' @param site_map data frame ID, site
 #' @return tibble(direction, band, site, n, n_display); band NA for non-band directions (shown "")
 hl_dx_date_change_by_site <- function(res, site_map) {
@@ -202,12 +199,17 @@ hl_dx_date_change_by_site <- function(res, site_map) {
   by_site <- cls |> dplyr::count(direction, band, site, name = "n")
   all_row <- cls |> dplyr::count(direction, band, name = "n") |> dplyr::mutate(site = "ALL")
   out <- dplyr::bind_rows(all_row, by_site)
-  out$n_display <- .hldx_fmt(out$n)
-  masked_site <- by_site |> dplyr::filter(n >= 1, n <= 10) |> dplyr::distinct(direction, band) |>
-    dplyr::mutate(any_masked = TRUE)
-  out <- out |> dplyr::left_join(masked_site, by = c("direction", "band")) |>
-    dplyr::mutate(n_display = ifelse(site == "ALL" & !is.na(any_masked) & n > 10, "<11", n_display)) |>
-    dplyr::select(-any_masked)
+  out$n_display <- supp_cell(out$n)
+  # complementary suppression only inside the site x (direction, band) table; ALL totals always print
+  key <- paste(by_site$direction, by_site$band, sep = "|")
+  cols <- unique(key); sites <- unique(by_site$site)
+  m <- matrix(0, length(sites), length(cols), dimnames = list(sites, cols))
+  m[cbind(match(by_site$site, sites), match(key, cols))] <- by_site$n
+  disp <- suppress_table_complementary(m)
+  is_site <- out$site != "ALL"
+  out$n_display[is_site] <- disp[cbind(match(out$site[is_site], sites),
+                                       match(paste(out$direction[is_site], out$band[is_site], sep = "|"), cols))]
+  out$n_display[!is_site] <- suppress_cells_complementary(out$n[!is_site])
   out[order(out$direction, out$band, out$site != "ALL", out$site), ]
 }
 
@@ -289,19 +291,14 @@ hl_dx_cohort_date_waterfall <- function(old_ids, new_ids, res, site_map) {
       dplyr::mutate(step = s)
   })
   out <- dplyr::bind_rows(rows)
-  out$n_display <- .hldx_fmt(out$n)
-  any_masked <- out |> dplyr::filter(site != "ALL", n >= 1, n <= 10) |> dplyr::distinct(step) |>
-    dplyr::mutate(am = TRUE)
-  out <- out |> dplyr::left_join(any_masked, by = "step") |>
-    dplyr::mutate(n_display = ifelse(site == "ALL" & !is.na(am) & n > 10, "<11", n_display)) |>
-    dplyr::select(step, site, n, n_display)
-  # complementary: within a site, a "new" total within 1-10 of the "old" total is masked as well
-  for (s in unique(out$site)) {
-    io <- which(out$site == s & out$step == "old"); inw <- which(out$site == s & out$step == "new")
-    if (length(io) == 1L && length(inw) == 1L)
-      out$n_display[c(io, inw)] <- suppress_close_totals(c(out$n[io], out$n[inw]))
+  out$n_display <- supp_cell(out$n)
+  # ALL totals always print. Complementary suppression only inside one step: the site cells that add
+  # up to the ALL total (one small site cell hides the next-smallest site cell of that step).
+  for (s in unique(out$step)) {
+    ix <- which(out$step == s & out$site != "ALL")
+    if (length(ix) > 0L) out$n_display[ix] <- suppress_cells_complementary(out$n[ix])
   }
-  out
+  out |> dplyr::select(step, site, n, n_display)
 }
 
 #' Direction x site totals of date changes (no bands). Same masking as hl_dx_date_change_by_site(),
@@ -319,18 +316,14 @@ hl_dx_direction_totals <- function(res, site_map) {
   all_row <- cls |> dplyr::count(direction, name = "n") |> dplyr::mutate(site = "ALL")
   out <- dplyr::bind_rows(all_row, by_site)
   out$n_display <- supp_cell(out$n)
-  masked_dir <- by_site |> dplyr::filter(n >= 1, n <= 10) |> dplyr::pull(direction) |> unique()
-  site_rule <- out$site == "ALL" & out$direction %in% masked_dir & out$n > 10
-  out$n_display[site_rule] <- "<11"
-  for (s in unique(out$site)) {
-    rows <- which(out$site == s)
-    iu <- rows[out$direction[rows] == "unchanged"]
-    if (length(iu) != 1L) next
-    n_other <- sum(out$n[setdiff(rows, iu)])
-    # any other direction hidden in this site: total - unchanged would reveal it, so hide unchanged too
-    other_masked <- any(out$n_display[setdiff(rows, iu)] == "<11")
-    if ((n_other >= 1 && n_other <= 10) || other_masked) out$n_display[iu] <- "<11"
-  }
+  # site x direction table: complementary suppression by row and column; ALL row/column totals print
+  dirs <- unique(by_site$direction); sites <- unique(by_site$site)
+  m <- matrix(0, length(sites), length(dirs), dimnames = list(sites, dirs))
+  m[cbind(match(by_site$site, sites), match(by_site$direction, dirs))] <- by_site$n
+  disp <- suppress_table_complementary(m)
+  is_site <- out$site != "ALL"
+  out$n_display[is_site] <- disp[cbind(match(out$site[is_site], sites), match(out$direction[is_site], dirs))]
+  out$n_display[!is_site] <- suppress_cells_complementary(out$n[!is_site])
   out[order(out$site != "ALL", out$site, out$direction), ]
 }
 
@@ -371,21 +364,11 @@ hl_dx_pre_window_summary <- function(res, first_enc, study_start = as.Date("2012
                     n = sum(has & !is.na(fe) & d < fe)))
   }
   out <- dplyr::bind_rows(count_rule(res$date_old, "old"), count_rule(res$date_new, "new"))
-  out$n_display <- supp_cell(out$n)
-  key <- paste(out$metric, out$band)
-  # old vs new totals within 1-10 of each other: mask the new one (rule 2); its bands follow it
-  masked_new_total <- character(0)
-  for (k in unique(key)) {
-    io <- which(key == k & out$rule == "old"); inw <- which(key == k & out$rule == "new")
-    if (out$band[inw] != "") next
-    out$n_display[c(io, inw)] <- suppress_close_totals(c(out$n[io], out$n[inw]))
-    if (out$band[inw] == "" && out$n_display[inw] == "<11" && out$n[inw] > 10) masked_new_total <- c(masked_new_total, out$metric[inw])
-  }
-  # bands of one rule: one masked band forces the smallest other band to be masked (rule 3)
+  out$n_display <- supp_cell(out$n)   # totals always print
+  # bands of one rule add up to the shown total: one small band hides the next-smallest band
   for (r in c("old", "new")) {
     ib <- which(out$rule == r & out$metric == "date before study start" & out$band != "")
     out$n_display[ib] <- suppress_cells_complementary(out$n[ib])
-    if ("date before study start" %in% masked_new_total && r == "new") out$n_display[ib] <- "<11"
   }
   out
 }

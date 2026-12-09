@@ -247,9 +247,16 @@ message(glue("  first_dx (all patients with any HL date, pre cohort restriction)
 
 # Left join from confirmed_patients: TR-HL-only patients (no DIAGNOSIS rows) stay in the
 # cohort with first_hl_dx_date from TUMOR_REGISTRY, or NA if none (D-212-08).
-confirmed_hl_cohort <- confirmed_patients %>%
-  left_join(first_dx, by = "ID") %>%
-  select(ID, first_hl_dx_date, first_hl_dx_source, hl_dx_date_path)
+confirmed_hl_cohort_full_219 <- confirmed_patients %>%
+  left_join(first_dx, by = "ID")
+# The rds keeps its 3-column contract (ID, first_hl_dx_date, first_hl_dx_source; Phase 213 check).
+# hl_dx_date_path (Phase 219) is written to a separate patient-level file in output/internal/.
+confirmed_hl_cohort <- confirmed_hl_cohort_full_219 %>%
+  select(ID, first_hl_dx_date, first_hl_dx_source)
+path_file_219 <- file.path(CONFIG$output_dir, "internal", "hl_dx_date_path.rds")
+dir.create(dirname(path_file_219), recursive = TRUE, showWarnings = FALSE)
+saveRDS(confirmed_hl_cohort_full_219 %>% select(ID, hl_dx_date_path), path_file_219)
+message(glue("  hl_dx_date_path written to {path_file_219} (separate from the cohort rds)"))
 src_tab_212 <- table(confirmed_hl_cohort$first_hl_dx_source, useNA = "ifany")
 message(glue("  first_hl_dx_source: {paste(names(src_tab_212), src_tab_212, sep = '=', collapse = '; ')}"))
 n_na_first_212 <- sum(is.na(confirmed_hl_cohort$first_hl_dx_date))

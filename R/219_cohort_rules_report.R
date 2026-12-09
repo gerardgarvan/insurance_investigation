@@ -6,7 +6,7 @@
 #   output/219_cohort_rules_<RUN_DATE>.xlsx   KEY sheet first; counts 1-10 -> "<11"; no patient IDs.
 #       Sheets: KEY, derivation_sites, date_change_by_site, date_change_totals, earlier_date_basis,
 #               pre_window_dates, nhl_decision, dx04_guard, waterfall_old_new, waterfall_nhl_exclude
-#       Complementary suppression (utils_complementary_suppression.R): related totals within 1-10 -> second "<11".
+#       Complementary suppression (utils_complementary_suppression.R): within a table only; hidden-by-derivation cells print "suppressed"; totals of 11+ print.
 #
 # Compares OLD (HL date = earlier of DIAGNOSIS HL date and earliest TR DATE_OF_DIAGNOSIS of any
 # record; TR flags from ICD_CODES$hl_histology / nhl_histology = category_old) with NEW (AM rule;
@@ -102,7 +102,7 @@ dx_dates <- dx_hl |>
          dx_key = if (has_admit) coalesce(as.Date(.data[[C_DXDATE]]), as.Date(.data[[C_ADMIT]])) else as.Date(.data[[C_DXDATE]])) |>
   filter(!is.na(ID), !is.na(dx_key), dx_key >= SENTINEL_CUTOFF) |>
   group_by(ID) |> summarise(first_dx_date_diagnosis = min(dx_key), .groups = "drop")
-ra_disp <- suppress_close_totals(c(nrow(dx2), length(rule_a_demog), length(ids_demog)))
+ra_disp <- supp_cell(c(nrow(dx2), length(rule_a_demog), length(ids_demog)))   # totals always print
 message(glue("  rule A {ra_disp[1]} (in DEMOGRAPHIC {ra_disp[2]} of {ra_disp[3]})"))
 
 # ---- TR flags under old and new lists ------------------------------------------------------
@@ -125,22 +125,26 @@ sets_new <- apply_cohort_rule_v315(dx2$ID, ids_hl_new, ids_nhl_new, character(0)
 cohort_old <- sets_old$new
 sw_inc <- apply_nhl_decision_switch(sets_new$new, decisions, "include")
 sw_exc <- apply_nhl_decision_switch(sets_new$new, decisions, "exclude")
-coh_disp <- suppress_close_totals(c(length(cohort_old), length(sw_inc$ids), length(sw_exc$ids)))
+# include total prints; the exclude total is include minus the removed count, so it is "suppressed"
+# when the removed count is 1-10
+coh_disp <- c(supp_cell(length(cohort_old)), supp_cell(length(sw_inc$ids)),
+              suppress_derived_total(length(sw_exc$ids), length(sw_exc$excluded)))
 message(glue("  cohort old {coh_disp[1]}; new (NHL include) {coh_disp[2]}; ",
              "new (NHL exclude) {coh_disp[3]}; removed by exclude {fmt_sup(length(sw_exc$excluded))}"))
 
 # ---- DX-03 under each NHL option ----------------------------------------------------------------
 dx03_inc <- assert_tr_hl_not_excluded(sw_inc$ids, ids_hl_new, ids_demog, sw_inc$excluded)
 dx03_exc <- assert_tr_hl_not_excluded(sw_exc$ids, ids_hl_new, ids_demog, sw_exc$excluded)
-d3 <- suppress_close_totals(c(dx03_inc$n_tr_hl_in_demog, dx03_inc$n_in_cohort, dx03_exc$n_in_cohort))
+d3 <- c(supp_cell(c(dx03_inc$n_tr_hl_in_demog, dx03_inc$n_in_cohort)),
+        suppress_derived_total(dx03_exc$n_in_cohort, dx03_exc$n_excluded_by_switch))
 message(glue("  DX-03 OK: TR-HL in DEMOGRAPHIC {d3[1]}; include: in cohort {d3[2]}; ",
              "exclude: in cohort {d3[3]}, removed by switch {fmt_sup(dx03_exc$n_excluded_by_switch)}"))
 
 # ---- DX-04 chemo-path guard (cohort from sets_new$new; chemo ids from the gantt) -----------------
 g4 <- assert_cohort_independent_of_chemo(sw_inc$ids, dx2$ID, ids_hl_new, chemo_ids, ids_neither_new)
 rule_a_all_demog <- length(rule_a_demog) == length(ids_demog)
-g4_chemo <- suppress_close_totals(c(g4$n_chemo_not_dx_based, g4$n_chemo_not_dx_in_cohort))
-g4_nei   <- suppress_close_totals(c(g4$n_neither, g4$n_neither_in_cohort, g4$n_neither_meet_rule_a))
+g4_chemo <- supp_cell(c(g4$n_chemo_not_dx_based, g4$n_chemo_not_dx_in_cohort))
+g4_nei   <- supp_cell(c(g4$n_neither, g4$n_neither_in_cohort, g4$n_neither_meet_rule_a))
 message(glue("  DX-04 OK: chemo patients without rule A and without TR HL: {g4_chemo[1]}, of which in cohort {g4_chemo[2]}"))
 message(glue("  DX-04 neither-HL-nor-NHL (new lists) {g4_nei[1]}: in cohort {g4_nei[2]}; meet rule A {g4_nei[3]}; ",
              "rule A holds for all DEMOGRAPHIC: {rule_a_all_demog}"))
@@ -153,10 +157,10 @@ chg <- hl_dx_date_change_by_site(res_c, site_map)
 wf_inc <- hl_dx_cohort_date_waterfall(cohort_old, sw_inc$ids, res, site_map)
 tot_dir <- hl_dx_direction_totals(res_c, site_map)
 # The console "changed" figure IS the waterfall dates_changed ALL display (one source); the directions
-# come from tot_dir (same site masking, "unchanged" complementary-masked). Phase 219 fix 2.
+# come from tot_dir. ALL totals always print (Phase 219 fix 3).
 message(glue("  dates: cohort {supp_cell(nrow(res_c))}; {hl_dx_dates_line(tot_dir, wf_inc)}"))
-chg_masked <- tot_dir |> filter(site != "ALL", n >= 1, n <= 10) |> nrow()
-message(glue("  dates: site x direction cells shown <11: {chg_masked} (ALL rows are masked when any site cell of the group is)"))
+chg_masked <- tot_dir |> filter(site != "ALL", n_display %in% c("<11", SUPP_WORD)) |> nrow()
+message(glue("  dates: site x direction cells hidden: {chg_masked} (site cells only; ALL totals print)"))
 path_tab <- table(res_c$hl_dx_date_path)
 message(glue("  new-rule paths: {paste(names(path_tab), vapply(as.integer(path_tab), fmt_sup, character(1)), sep='=', collapse='; ')}"))
 
@@ -185,7 +189,7 @@ nhl_tbl <- tibble(
   option = c("include (default, current behaviour)", "exclude"),
   cohort_n = c(length(sw_inc$ids), length(sw_exc$ids)),
   removed_by_switch_n = c(length(sw_inc$excluded), length(sw_exc$excluded))) |>
-  mutate(cohort = suppress_close_totals(c(length(cohort_old), cohort_n))[-1],   # complementary: vs old cohort and each other
+  mutate(cohort = c(supp_cell(cohort_n[1]), suppress_derived_total(cohort_n[2], removed_by_switch_n[2])),
          removed_by_switch = supp_cell(removed_by_switch_n)) |>
   select(option, cohort, removed_by_switch)
 dec_tbl <- tibble(`Final.Decision class` = names(dec_n), patients = vapply(as.integer(dec_n), fmt_sup, character(1)),
@@ -221,18 +225,15 @@ key <- tibble(
            "pin: EMM workbook", "pin: single-source-care rds", "pin: gantt csv", "assumptions"),
   value = c("R/219_cohort_rules_report.R", RUN_DATE, HL_DX_DATE_RULE, TR_NHL_DECISION, "include and exclude (both)",
             "TR flags from category_old lists; same membership function", "TR flags from category_new lists; NHL switch applied",
-            "R/169 primary_source (as R/212)", "counts 1-10 shown <11; ALL row masked when a site cell of the group is masked",
+            "R/169 primary_source (as R/212)", "counts 1-10 shown <11; a cell hidden only to block derivation shown 'suppressed'; totals of 11+ always print",
             glue("{basename(p_emm)}; pinned = {pins$emm$pinned}"), glue("{basename(p_ssc)}; pinned = {pins$ssc$pinned}"),
             glue("{basename(p_gantt)}; pinned = {pins$gantt$pinned}"),
             "see 219-01-SUMMARY.md, Assumptions (headless run)"))
-# unchanged rows of date_change_by_site follow the complementary mask of the totals table
-unch_mask <- tot_dir |> filter(direction == "unchanged", n_display == "<11") |> pull(site)
-chg$n_display[chg$direction == "unchanged" & chg$site %in% unch_mask] <- "<11"
 key <- bind_rows(key, tibble(
   item = c("HL_DX_PRE_WINDOW", "HL_DX_STUDY_START", "first encounter", "complementary suppression"),
   value = c(HL_DX_PRE_WINDOW, as.character(HL_DX_STUDY_START),
             glue("ENCOUNTER min(ADMIT_DATE) per ID, dates before {HL_DX_ENC_SENTINEL_CUTOFF} excluded"),
-            "totals that differ by 1-10 from an earlier related total are shown <11 (supp. helpers: R/utils/utils_complementary_suppression.R)")))
+            "within a by-site table a row or column with exactly one small cell also hides its next-smallest cell ('suppressed'); row/column and overall totals print; NHL exclude total 'suppressed' when removed count is 1-10 (R/utils/utils_complementary_suppression.R)")))
 sheets <- list(KEY = key, derivation_sites = sites_tbl,
                date_change_by_site = chg |> transmute(direction, band, site, n_patients = n_display),
                date_change_totals = tot_dir |> transmute(direction, site, n_patients = n_display),
