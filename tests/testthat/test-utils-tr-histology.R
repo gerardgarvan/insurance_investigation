@@ -12,9 +12,9 @@ ref_file <- here::here("reference", "tr_histology_categories.csv")
 ref <- if (file.exists(ref_file)) utils::read.csv(ref_file, colClasses = "character") else NULL
 
 # small synthetic reference for logic tests
-sref <- data.frame(hist4 = c("9650", "9657", "9680", "9700"),
-                   category_old = c("HL", "other", "NHL", "NHL"),
-                   category_new = c("HL", "HL", "NHL", "NHL"), stringsAsFactors = FALSE)
+sref <- data.frame(hist4 = c("9650", "9657", "9667", "9680", "9700"),
+                   category_old = c("HL", "other", "HL", "NHL", "NHL"),
+                   category_new = c("HL", "HL", "HL", "NHL", "NHL"), stringsAsFactors = FALSE)
 
 test_that("reference file keeps the pre-217 lists and adds only 9657 as HL", {
   skip_if(is.null(ref), "reference file missing")
@@ -89,24 +89,68 @@ test_that("crosstab before/after moves 96573-only patients from neither to HL on
   expect_equal(cell(after,  "TRUE", "FALSE"), 2L); expect_equal(cell(after,  "FALSE", "FALSE"), 1L)
 })
 
+# In-test rows in the real sitetype.icdo3.d20220429 format: Histology = 3-digit group code,
+# Histology/Behavior = text "9650/3", rows repeat per Site.recode.
 st <- data.frame(
-  Site.recode = c("a", "b", "c", "d"),
-  Histology = c("9650", "9657", "9657", "8140"),
-  Histology.Description = c("Hodgkin lymphoma, NOS", "Hodgkin lymphoma, lymphocytic depletion",
-                            "Hodgkin lymphoma, lymphocytic depletion", "Adenocarcinoma, NOS"),
-  `Histology/Behavior` = c("9650/3", "9657/3", "9657/3", "8140/3"),
-  `Histology/Behavior.Description` = c("Hodgkin lymphoma, NOS", "HL depletion NOS", "HL depletion NOS", "Adeno NOS"),
+  Site.recode = c("C81", "C77", "C81", "C81", "C34", "C34", "C81"),
+  Site.Description = c("Lymph nodes", "Nodes", "Lymph nodes", "Lymph nodes", "Lung", "Lung", "Lymph nodes"),
+  Histology = c(965, 965, 965, 965, 814, 814, 966),
+  Histology.Description = c("Hodgkin lymphoma, group", "Hodgkin lymphoma, group", "Hodgkin lymphoma, group",
+                            "Hodgkin lymphoma, group", "Adenocarcinoma, group", "Adenocarcinoma, group",
+                            "Hodgkin lymphoma, group"),
+  `Histology/Behavior` = c("9650/3", "9650/3", "9657/3", "9657/3", "8140/3", "8140/3", "9667/3"),
+  `Histology/Behavior.Description` = c("Hodgkin lymphoma, NOS", "Hodgkin lymphoma, NOS",
+                                       "Hodgkin lymphoma, lymphocytic depletion", "Hodgkin lymphoma, lymphocytic depletion",
+                                       "Adeno NOS", "Adeno NOS", "Hodgkin lymphoma, NOS (9667)"),
   check.names = FALSE, stringsAsFactors = FALSE)
-SC <- list(hist4 = "Histology", desc4 = "Histology.Description",
-           key5 = "Histology/Behavior", desc5 = "Histology/Behavior.Description")
+SC <- list(grp3 = "Histology", desc3 = "Histology.Description",
+           key5 = "Histology/Behavior", desc5 = "Histology/Behavior.Description",
+           site = "Site.recode", site_desc = "Site.Description")
 lk <- prep_sitetype_lookup(st, SC)
 
-test_that("sitetype lookup is one row per code and tolerates slash keys", {
-  expect_equal(nrow(lk$l4), 3L)
-  expect_equal(nrow(lk$l5), 3L)
-  d <- describe_with_sitetype(c("96573", "9657", "96503", "99999", "96543", ""), lk)
-  expect_equal(d$sitetype_match, c("5digit", "4digit", "5digit", "none", "none", "none"))
+test_that("sitetype key comes from Histology/Behavior: slash removed, one description per key", {
+  expect_equal(nrow(lk$l5), 4L)
+  expect_setequal(lk$l5$hist4, c("8140", "9650", "9657", "9667"))
+  expect_equal(nrow(lk$l4), 4L)
+  expect_equal(nrow(lk$l3), 3L)
+  expect_equal(lk$l3$desc3[lk$l3$grp3 == "965"], "Hodgkin lymphoma, group")
+  expect_gt(nrow(lk$sites), 0L)
+  expect_setequal(lk$sites$site_recode[lk$sites$hist4 == "9650"], c("C81", "C77"))
+  d <- describe_with_sitetype(c("96573", "9657", "96503", "99999", "96543", "96593", "96693", ""), lk)
+  expect_equal(d$sitetype_match, c("5digit", "4digit", "5digit", "none", "group3", "group3", "group3", "none"))
   expect_equal(d$sitetype_desc4[1:2], rep("Hodgkin lymphoma, lymphocytic depletion", 2))
+  expect_equal(d$sitetype_desc3[6], "Hodgkin lymphoma, group")
+})
+
+test_that("Hodgkin range 9650-9667 is found in sitetype", {
+  pats <- data.frame(hist4 = "9650", n_patients = 20L)
+  rt <- hodgkin_range_table(lk, sref, pats)
+  found <- rt$hist4[rt$in_sitetype]
+  expect_setequal(found, c("9650", "9657", "9667"))
+  expect_true(all(found >= "9650" & found <= "9667"))
+})
+
+test_that("coverage assertion fails below half and passes at half or more", {
+  expect_error(assert_sitetype_coverage(c("9650", "1111", "2222", "3333"), lk), "matches 1 of 4")
+  expect_error(assert_sitetype_coverage(character(0), lk), "0 of 0")
+  expect_equal(assert_sitetype_coverage(c("9650", "9657", "1111", "2222"), lk)$n_matched, 2L)
+})
+
+test_that("the old failure (key column unusable) matches nothing and is caught", {
+  bad <- st; bad$`Histology/Behavior` <- NA_character_
+  lk_bad <- prep_sitetype_lookup(bad, SC)
+  expect_equal(nrow(lk_bad$l4), 0L)
+  expect_error(assert_sitetype_coverage(c("9650", "9657"), lk_bad), "matches 0 of 2")
+})
+
+test_that("complementary disclosure masks small before/after differences", {
+  m <- "suppressed (change <11)"
+  out <- disclose_after_counts(c(710L, 129L, 11L, 152L), c(712L, 127L, 11L, 152L))
+  expect_equal(out, c(m, m, "11", "152"))
+  o2 <- disclose_after_counts(c(300L, 200L, 100L), c(302L, 150L, 148L))
+  expect_equal(o2[1], m)
+  expect_equal(sum(o2 == m), 2L)
+  expect_equal(disclose_after_counts(c(50L, 20L), c(30L, 5L)), c("30", "<11"))
 })
 
 test_that("missing sitetype columns stop with the available names", {
@@ -138,6 +182,8 @@ test_that("mapped diagnosis frequency suppresses 1-10 and labels blank / unmappe
   expect_equal(fr$n_patients[fr$mapped_diagnosis == "Adeno NOS"], "12")
   expect_equal(fr$n_patients[fr$mapped_diagnosis == "(blank code)"], "<11")
   expect_equal(fr$n_patients[fr$mapped_diagnosis == "(not in sitetype)"], "<11")
+  fg <- mapped_diagnosis_frequency(data.frame(ID = "g1", raw_code = "96593", stringsAsFactors = FALSE), lk)
+  expect_equal(fg$mapped_diagnosis, "Hodgkin lymphoma, group [group]")
   expect_equal(fr$n_patients[fr$mapped_diagnosis == "(unrecognised code format)"], "<11")
   expect_equal(sum(fr$n_patients_raw), 15L)
 })

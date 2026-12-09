@@ -26,8 +26,23 @@
 - Sitetype description for a code: the 4-digit `Histology.Description`; the 5-digit label is used for the neither-patients mapping when the behavior digit is listed.
 - Code lists: `dx_code` shapes seen (5-digit, one 4-digit, blank) are all handled; any other shape is counted as "unrecognised code format".
 
+## Fix after HiPerGator run 2026-12-09 (sitetype key)
+- Symptom: distinct 4-digit sitetype codes 0, Hodgkin range in sitetype 0 of 18, no sitetype description for 101 of 101 registry codes.
+- Cause: in `sitetype.icdo3.d20220429.xlsx`, `Histology` is a 3-digit group code (e.g. 965); the full code is `Histology/Behavior` as text (`9650/3`) with `Histology/Behavior.Description`; rows repeat per `Site.recode`. The old lookup read `Histology` as the 4-digit code.
+- `R/utils/utils_tr_histology.R`: `prep_sitetype_lookup()` now keys on `Histology/Behavior` with the slash removed (5-digit `96503`, 4-digit `9650`), one description per key. 4-digit description = lowest-behavior-digit key (behavior 3 preferred). 3-digit group description kept as a fallback (`sitetype_match = "group3"`, shown as `<desc> [group]` in the mapped diagnosis). Site ranges kept in `lookup$sites` (`Site.recode`, `Site.Description`). `in_sitetype` in the range table means the 4-digit key is listed (group fallback does not count).
+- New `assert_sitetype_coverage()`: R/217 stops if fewer than half of the distinct registry 4-digit codes match sitetype (4-/5-digit key).
+- New `disclose_after_counts()`: complementary disclosure in `crosstab_before_after`. Where after differs from before by 1-10 patients, the `after` display (and `after_with_range_proposals`) is masked as `suppressed (change <11)`. If only one cell would be masked, the smallest unmasked cell is masked too (cells sum to a fixed total). With the 2026-12-09 counts, HL only (710 to 712) and neither (129 to 127) are masked; both (11) and NHL only (152) show as counts (difference 0). Console crosstab lines print the masked displays.
+- Tests: `test-utils-tr-histology.R` fixture now uses the real format (3-digit `Histology`, `9650/3` text, rows per site); new tests: key built from `Histology/Behavior`, Hodgkin range 9650-9667 found, coverage assertion (fail below half, pass at half), old-format failure caught, disclosure masking. 63 expectations, 0 failures; `test 215` passes; parse OK.
+- Unchanged by this fix (2026-12-09 results confirmed correct): HL list 13 to 14 codes, NHL 34 unchanged, crosstab HL only 710 to 712, neither 129 to 127, both 11, NHL only 152. EMM `Final.Decision` has three values (`Both`; `Include, but don't use TR diagnosis date`; `NHL`), one decision per patient. Flag logic uses 4-digit TR codes, not sitetype, so these cannot move.
+- **Question for the team**: what does the `NHL` Final.Decision mean for the cohort (exclude the patient or not)? R/217 counts the decisions only and does not apply them.
+- Disclosure review of the other sheets: `transitions`, `code_level` (n_patients), `hodgkin_range`, `neither_mapped_dx`, `both_final_decision` all use `am_fmt_n` (1-10 shown as `<11`). The `transitions` 2-patient row shows `<11`; with the crosstab `after` masked, that count is no longer derivable. Not partition-masked: `neither_mapped_dx` columns (a patient can have several codes, and no column total is published). Check the printed row counts when the workbook is next reviewed.
+
+## Assumptions (headless run), fix
+- Difference 0 is not masked (nothing about moved patients is revealed); only 1-10 differences are.
+- Mask label wording is mine; change in `disclose_after_counts()` if the team prefers another.
+
 ## PENDING HIPERGATOR
-Run steps below and paste back the lines listed.
+Re-run after the sitetype fix (below). Run steps below and paste back the lines listed.
 
 ## HiPerGator steps
 ```r
@@ -36,7 +51,13 @@ source("R/217_tr_histology_classification.R", local = new.env(parent = globalenv
 ```
 Optional pins (defaults are the four staged files in `/blue/erin.mobley-hl.bcu/tumor_registry_review` and the 2026-11-13 TR flags rds): `Sys.setenv(R217_TR_BOTH_CSV=..., R217_TR_BOTH_EMM=..., R217_TR_NEITHER_CSV=..., R217_SITETYPE_XLSX=..., R217_TRFLAGS_RDS=...)`.
 
-Check and paste back (about 30 lines, all `[R217]` lines):
+Check and paste back (about 30 lines, all `[R217]` lines). After the sitetype fix, first check:
+- `sitetype rows ... distinct 4-digit codes: N` with N above 0 (expect a few hundred), plus 5-digit keys, 3-digit groups, site rows kept.
+- `registry codes matched in sitetype: X of Y` (Y about 101; X at least half, else the run stops with a message; paste it).
+- `Hodgkin range 9650-9667: codes in sitetype .../18` (was 0) and the proposed-additions count.
+- `no sitetype description` in the code-level line (was 101 of 101).
+- `crosstab` lines: HL only and neither `after` show `suppressed (change <11)`; both and NHL only show counts.
+- Then the items below:
 - `before-flags reproduce pinned flags crosstab ...: TRUE`. If FALSE the script prints both crosstabs and stops; paste that.
 - `TR code shapes` and `rows where legacy substr(1,4) != normalized hist4` (expect 0).
 - `Hodgkin range 9650-9667` line (codes in sitetype, seen in TR, proposed additions) and the `HL=... NHL=...` crosstab lines (before / after / after+proposals).

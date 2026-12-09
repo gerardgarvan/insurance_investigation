@@ -32,8 +32,10 @@ RUN_DATE <- Sys.getenv("RUN_DATE", format(Sys.Date(), "%Y%m%d"))
 
 # --- name constants (217 schema probe) ------------------------------------------------
 SITETYPE_SHEET <- "sitetype.icdo3.d20220429"
-SITETYPE_COLS  <- list(hist4 = "Histology", desc4 = "Histology.Description",
-                       key5 = "Histology/Behavior", desc5 = "Histology/Behavior.Description")
+# Histology = 3-digit group code (965); full code is Histology/Behavior text ("9650/3"); rows repeat per Site.recode
+SITETYPE_COLS  <- list(grp3 = "Histology", desc3 = "Histology.Description",
+                       key5 = "Histology/Behavior", desc5 = "Histology/Behavior.Description",
+                       site = "Site.recode", site_desc = "Site.Description")
 EMM_SHEET <- "tr_both_hl_nhl_dx"; EMM_ID <- "ID"; EMM_DECISION <- "Final.Decision"
 NEITHER_COLS <- c(id = "ID", code = "dx_code", src = "source_table")
 BOTH_CSV_COLS <- c(id = "ID", code = "dx_code")
@@ -82,7 +84,9 @@ if (!SITETYPE_SHEET %in% st_sheets)
   stop("[R217] sitetype sheet not found: ", SITETYPE_SHEET, ". Available: ", paste(st_sheets, collapse = ", "))
 st_raw <- openxlsx::read.xlsx(p_sitetype, sheet = SITETYPE_SHEET)
 lk <- prep_sitetype_lookup(st_raw, SITETYPE_COLS)
-message(glue("[R217] sitetype rows: {nrow(st_raw)}; distinct 4-digit codes: {nrow(lk$l4)}; 5-digit keys: {nrow(lk$l5)}"))
+message(glue("[R217] sitetype rows: {nrow(st_raw)}; distinct 4-digit codes: {nrow(lk$l4)}; 5-digit keys: {nrow(lk$l5)}; ",
+             "3-digit groups: {nrow(lk$l3)}; site rows kept: {nrow(lk$sites)}"))
+if (nrow(lk$l4) == 0L) stop("[R217] sitetype lookup has 0 four-digit codes; Histology/Behavior not parsed.")
 rm(st_raw)
 
 # --- TR rows from the three tables (one open/close block) -----------------------------------
@@ -133,6 +137,8 @@ rm(trf_pin)
 code_rows <- bind_cols(tr_long, nm_all |> select(hist4, code_shape))
 pat_by_code <- code_rows |> filter(!is.na(hist4)) |>
   group_by(hist4) |> summarise(n_patients = n_distinct(ID), n_rows = n(), .groups = "drop")
+cov <- assert_sitetype_coverage(pat_by_code$hist4, lk, min_frac = 0.5)   # stops if < half of registry codes match
+message(glue("[R217] registry codes matched in sitetype: {cov$n_matched} of {cov$n_codes} (distinct codes, not patients)"))
 range_tbl <- hodgkin_range_table(lk, ref, pat_by_code, "category_new")
 proposed <- propose_hodgkin_range_additions(range_tbl)
 message(glue("[R217] Hodgkin range 9650-9667: codes in sitetype {am_fmt_n(sum(range_tbl$in_sitetype))}/18; ",
@@ -233,9 +239,12 @@ cell_n <- function(x) all_cells |> left_join(x |> select(`TR HL`, `TR NHL`, n), 
 cross <- all_cells |>
   mutate(n_before = cell_n(xt_bef), n_after = cell_n(xt_aft), n_after_with_range_proposals = cell_n(xt_prop)) |>
   arrange(desc(`TR HL`), desc(`TR NHL`))
+# Complementary disclosure: where before/after differ by 1-10 the exact change would be derivable
+# (e.g. 710 -> 712), so those 'after' displays are masked (disclose_after_counts()).
 crosstab_out <- cross |>
-  transmute(`TR HL`, `TR NHL`, before = am_fmt_n(n_before), after = am_fmt_n(n_after),
-            after_with_range_proposals = am_fmt_n(n_after_with_range_proposals))
+  transmute(`TR HL`, `TR NHL`, before = am_fmt_n(n_before),
+            after = disclose_after_counts(n_before, n_after),
+            after_with_range_proposals = disclose_after_counts(n_before, n_after_with_range_proposals))
 cell_lab <- function(f) paste0("HL=", tf(f$tr_hl_dx), " NHL=", tf(f$tr_nhl_dx))
 tr_move <- inner_join(flags_before |> transmute(ID, b = cell_lab(flags_before)),
                       flags_after  |> transmute(ID, a = cell_lab(flags_after)), by = "ID")
@@ -259,6 +268,7 @@ key <- bind_rows(
                            if (length(proposed)) paste(proposed, collapse = ", ") else "none",
                            paste("'after' = reference category_new (adds 9657). 'after_with_range_proposals' adds Hodgkin-range codes",
                                  "that sitetype describes as Hodgkin; proposals are reported, not applied.",
+                                 "Where after differs from before by 1-10 patients the after display is masked (complementary disclosure).",
                                  "The NHL list is unchanged (UNVERIFIED, D-201-03); review_flag in code_level marks codes for registry review."))),
   tibble::tibble(item = paste0("input_", names(pins)),
                  value = vapply(pins, function(p) paste0(p$path, " | pinned=", p$pinned), character(1))),

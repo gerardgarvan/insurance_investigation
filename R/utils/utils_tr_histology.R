@@ -78,45 +78,103 @@ tr_flags_from_codes <- function(long, hl_codes, nhl_codes) {
                      .groups = "drop")
 }
 
-#' Prepare the sitetype lookup (ICD-O-3 site/type table) for code descriptions.
-#' @param df sitetype sheet as read by openxlsx::read.xlsx (columns per the 217 probe)
-#' @param cols named list: hist4 (4-digit Histology), desc4 (Histology.Description),
-#'   key5 (Histology/Behavior), desc5 (Histology/Behavior.Description)
-#' @return list(l4, l5): tibbles hist4/desc4 and hist4/behavior/desc5 (one row per code;
-#'   first description in file order if a code carries several)
+#' Prepare the sitetype lookup (ICD-O-3 site/type table, sitetype.icdo3.d20220429.xlsx).
+#' File format (217 probe + 2026-12-09 HiPerGator run): `Histology` holds a THREE-digit group code
+#' (e.g. 965) with `Histology.Description` the group label; the full code is in `Histology/Behavior`
+#' as text ("9650/3") with `Histology/Behavior.Description`; rows repeat per Site.recode.
+#' The key is built from `Histology/Behavior` with the slash removed (five-digit "96503",
+#' four-digit "9650"). The three-digit group description is kept as a fallback.
+#' @param df sitetype sheet as read by openxlsx::read.xlsx
+#' @param cols named list: grp3 (Histology), desc3 (Histology.Description), key5 (Histology/Behavior),
+#'   desc5 (Histology/Behavior.Description); optional site (Site.recode), site_desc (Site.Description)
+#' @return list(l5, l4, l3, sites):
+#'   l5 hist4/behavior/desc5 (one row per five-digit key); l4 hist4/desc4 (one row per four-digit
+#'   code: description of the lowest-behavior-digit key, behavior 3 preferred); l3 grp3/desc3;
+#'   sites hist4/behavior/site_recode/site_desc (distinct; empty if the site columns are not given)
 prep_sitetype_lookup <- function(df, cols) {
-  need <- unlist(cols)
+  need <- unlist(cols[c("grp3", "desc3", "key5", "desc5")])
   miss <- setdiff(need, names(df))
   if (length(miss)) stop("prep_sitetype_lookup: sitetype lacks columns: ", paste(miss, collapse = ", "),
                          ". Available: ", paste(names(df), collapse = ", "))
-  h4 <- normalize_tr_histology_code(df[[cols$hist4]])
   k5 <- normalize_tr_histology_code(df[[cols$key5]])
-  l4 <- dplyr::tibble(hist4 = h4$hist4, desc4 = trimws(as.character(df[[cols$desc4]]))) |>
-    dplyr::filter(!is.na(hist4)) |> dplyr::distinct(hist4, .keep_all = TRUE)
-  l5 <- dplyr::tibble(hist4 = k5$hist4, behavior = k5$behavior,
-                      desc5 = trimws(as.character(df[[cols$desc5]]))) |>
-    dplyr::filter(!is.na(hist4), !is.na(behavior)) |> dplyr::distinct(hist4, behavior, .keep_all = TRUE)
-  list(l4 = l4, l5 = l5)
+  d5 <- trimws(as.character(df[[cols$desc5]]))
+  g3 <- sub("\\.0+$", "", trimws(as.character(df[[cols$grp3]])))
+  d3 <- trimws(as.character(df[[cols$desc3]]))
+  l5 <- dplyr::tibble(hist4 = k5$hist4, behavior = k5$behavior, desc5 = d5) |>
+    dplyr::filter(!is.na(hist4), !is.na(behavior), !is.na(desc5), nzchar(desc5)) |>
+    dplyr::distinct(hist4, behavior, .keep_all = TRUE)
+  l4 <- l5 |>
+    dplyr::mutate(pref = ifelse(behavior == "3", "0", behavior)) |>
+    dplyr::arrange(hist4, pref) |>
+    dplyr::distinct(hist4, .keep_all = TRUE) |>
+    dplyr::transmute(hist4, desc4 = desc5)
+  l3 <- dplyr::tibble(grp3 = g3, desc3 = d3) |>
+    dplyr::filter(grepl("^[0-9]{3}$", grp3), !is.na(desc3), nzchar(desc3)) |>
+    dplyr::distinct(grp3, .keep_all = TRUE)
+  sites <- if (!is.null(cols$site) && !is.null(cols$site_desc) && all(c(cols$site, cols$site_desc) %in% names(df))) {
+    dplyr::tibble(hist4 = k5$hist4, behavior = k5$behavior,
+                  site_recode = trimws(as.character(df[[cols$site]])),
+                  site_desc = trimws(as.character(df[[cols$site_desc]]))) |>
+      dplyr::filter(!is.na(hist4), !is.na(behavior)) |> dplyr::distinct()
+  } else dplyr::tibble(hist4 = character(), behavior = character(), site_recode = character(), site_desc = character())
+  list(l5 = l5, l4 = l4, l3 = l3, sites = sites)
 }
 
-#' Describe codes with the sitetype lookup. 4-digit description (Histology.Description) is
-#' the primary label (classification is on 4 digits); the 5-digit label is added when the
-#' behavior digit is present and listed.
+#' Describe codes with the sitetype lookup. Primary label: the five-digit description when the
+#' behavior digit is present and listed, else the four-digit description (Histology/Behavior
+#' description of the lowest listed behavior), else the three-digit group description (fallback).
 #' @return tibble: raw_code, hist4, behavior, code_shape, sitetype_desc4, sitetype_desc5,
-#'   sitetype_match ("5digit" | "4digit" | "none")
+#'   sitetype_desc3, sitetype_match ("5digit" | "4digit" | "group3" | "none")
 describe_with_sitetype <- function(code, lookup) {
   nm <- normalize_tr_histology_code(code)
   d4 <- lookup$l4$desc4[match(nm$hist4, lookup$l4$hist4)]
   k  <- paste0(nm$hist4, nm$behavior)
   d5 <- lookup$l5$desc5[match(k, paste0(lookup$l5$hist4, lookup$l5$behavior))]
   d5[is.na(nm$behavior)] <- NA_character_
-  dplyr::mutate(nm, sitetype_desc4 = d4, sitetype_desc5 = d5,
-                sitetype_match = ifelse(!is.na(d5), "5digit", ifelse(!is.na(d4), "4digit", "none")))
+  d3 <- lookup$l3$desc3[match(substr(nm$hist4, 1L, 3L), lookup$l3$grp3)]
+  dplyr::mutate(nm, sitetype_desc4 = d4, sitetype_desc5 = d5, sitetype_desc3 = d3,
+                sitetype_match = ifelse(!is.na(d5), "5digit", ifelse(!is.na(d4), "4digit",
+                                 ifelse(!is.na(d3), "group3", "none"))))
+}
+
+#' Stop when sitetype matches fewer than `min_frac` of the registry codes (guards against a
+#' key/format mismatch that would silently describe nothing, as on 2026-12-09).
+#' @param hist4 distinct four-digit registry codes
+#' @return list(n_codes, n_matched, frac), invisibly; stops if frac < min_frac
+assert_sitetype_coverage <- function(hist4, lookup, min_frac = 0.5) {
+  h <- unique(stats::na.omit(hist4))
+  n <- length(h)
+  m <- sum(h %in% lookup$l4$hist4)
+  frac <- if (n) m / n else 0
+  if (n == 0L || frac < min_frac)
+    stop("[R217] sitetype matches ", m, " of ", n, " registry codes (< ", min_frac * 100,
+         "%). Check the sitetype key format (Histology/Behavior, slash removed).")
+  invisible(list(n_codes = n, n_matched = m, frac = frac))
+}
+
+#' Complementary disclosure for a before/after count pair. Where after - before is 1..max_diff in
+#' absolute value, the exact change would be derivable, so the "after" display is replaced by a
+#' note. Because the cells of a column sum to a fixed total, if exactly one cell is masked the
+#' unmasked cell with the smallest count is masked as well. Unchanged cells (difference 0) and
+#' changes of 11 or more are shown as counts (am_fmt_n applies the 1-10 rule).
+#' @return character vector, the display for `after`
+disclose_after_counts <- function(before, after, max_diff = 10L,
+                                  label = "suppressed (change <11)") {
+  stopifnot(length(before) == length(after))
+  d <- abs(after - before)
+  mask <- !is.na(d) & d >= 1 & d <= max_diff
+  if (sum(mask) == 1L) {
+    cand <- which(!mask)
+    if (length(cand)) mask[cand[which.min(after[cand])]] <- TRUE
+  }
+  out <- am_fmt_n(after)
+  out[mask] <- label
+  out
 }
 
 #' Every 4-digit code in the Hodgkin block 9650-9667: in sitetype?, description, category,
 #' patients seen. Codes absent from all registry rows get n_patients = 0.
-#' @param lookup prep_sitetype_lookup() result
+#' @param lookup prep_sitetype_lookup() result (in_sitetype = four-digit key listed in Histology/Behavior)
 #' @param ref reference table (hist4, category_col)
 #' @param patients data frame hist4, n_patients (distinct IDs per 4-digit code)
 hodgkin_range_table <- function(lookup, ref, patients, category_col = "category_new") {
@@ -151,6 +209,7 @@ mapped_diagnosis_frequency <- function(df, lookup) {
     d$code_shape == "invalid" ~ "(unrecognised code format)",
     !is.na(d$sitetype_desc5)  ~ d$sitetype_desc5,
     !is.na(d$sitetype_desc4)  ~ d$sitetype_desc4,
+    !is.na(d$sitetype_desc3)  ~ paste0(d$sitetype_desc3, " [group]"),
     TRUE                      ~ "(not in sitetype)")
   d |>
     dplyr::group_by(mapped_diagnosis) |>
