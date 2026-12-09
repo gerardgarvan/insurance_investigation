@@ -4777,6 +4777,16 @@ HL_DX_DATE_RULE <- tolower(Sys.getenv("R219_HL_DX_DATE_RULE", "new"))
 stopifnot(HL_DX_DATE_RULE %in% c("new", "old"))
 TR_NHL_DECISION <- tolower(Sys.getenv("R219_NHL_DECISION", "include"))
 stopifnot(TR_NHL_DECISION %in% c("include", "exclude"))
+# HL_DX_PRE_WINDOW (env R219_PRE_WINDOW): "separate" (default) keeps the manual's date rule unchanged and
+# reports, in R/219, the patients whose confirmed HL date is before HL_DX_STUDY_START (bands in years) and
+# before their first encounter in the data, old rule and new rule side by side. "off" skips that sheet.
+# Neither value changes any date or cohort membership; what to do with those dates is a team decision.
+HL_DX_STUDY_START <- as.Date(Sys.getenv("R219_STUDY_START", "2012-01-01"))
+stopifnot(!is.na(HL_DX_STUDY_START))
+HL_DX_PRE_WINDOW <- tolower(Sys.getenv("R219_PRE_WINDOW", "separate"))
+stopifnot(HL_DX_PRE_WINDOW %in% c("separate", "off"))
+# First-encounter sentinel floor (203 schema: ENCOUNTER ADMIT_DATE sentinels such as 1901 excluded)
+HL_DX_ENC_SENTINEL_CUTOFF <- as.Date("1990-01-01")
 TR_BOTH_EMM_PATH <- {
   v <- Sys.getenv("R219_TR_BOTH_EMM", "")
   if (nzchar(v)) v else if (is.null(CONFIG$tr_review_dir)) NULL else

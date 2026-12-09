@@ -77,10 +77,13 @@ hl_dx_tr_records <- function(tr, sentinel_cutoff = as.Date("1910-01-01")) {
   d_dx  <- as.Date(col("DXDATE"))
   d_tr  <- dplyr::coalesce(d_doi, d_dx)
   d_tr[!is.na(d_tr) & d_tr < sentinel_cutoff] <- as.Date(NA)
+  # basis: which column supplied date_tr (TR1 DATE_OF_DIAGNOSIS vs TR2/3 DXDATE). The old rule read
+  # DATE_OF_DIAGNOSIS only, so a DXDATE-only date can make the new date earlier than the old one.
+  basis <- ifelse(is.na(d_tr), NA_character_, ifelse(!is.na(d_doi) & d_doi >= sentinel_cutoff, "DATE_OF_DIAGNOSIS", "DXDATE"))
   one <- function(codes) dplyr::tibble(
     ID = as.character(tr$ID),
     hist4 = normalize_tr_histology_code(codes)$hist4,
-    date_legacy = d_doi, date_tr = d_tr)
+    date_legacy = d_doi, date_tr = d_tr, date_basis = basis)
   has_h <- "HISTOLOGICAL_TYPE" %in% names(tr); has_m <- "MORPH" %in% names(tr)
   out <- dplyr::bind_rows(
     if (has_h) one(tr$HISTOLOGICAL_TYPE),
@@ -107,10 +110,16 @@ resolve_hl_dx_date <- function(dx_dates, tr_rec, hl_codes, decisions = NULL, rul
     dplyr::group_by(ID) |>
     dplyr::summarise(tr_any_date = if (all(is.na(date_legacy))) as.Date(NA) else min(date_legacy, na.rm = TRUE),
                      .groups = "drop")
+  if (!"date_basis" %in% names(tr_rec)) tr_rec$date_basis <- NA_character_
   tr_hl <- tr_rec |>
     dplyr::filter(hist4 %in% hl_codes, !is.na(date_tr)) |>
     dplyr::group_by(ID) |>
-    dplyr::summarise(tr_hl_date = min(date_tr), .groups = "drop")
+    dplyr::summarise(tr_hl_date = min(date_tr),
+                     # basis of the earliest HL record date: DATE_OF_DIAGNOSIS if any record on that
+                     # date has one, else DXDATE
+                     tr_hl_basis = if (any(date_basis[date_tr == min(date_tr)] %in% "DATE_OF_DIAGNOSIS"))
+                       "DATE_OF_DIAGNOSIS" else "DXDATE",
+                     .groups = "drop")
   dec <- if (is.null(decisions)) dplyr::tibble(ID = character(), decision_class = character()) else
     dplyr::transmute(decisions, ID = as.character(ID), decision_class)
   d <- dx |>
@@ -145,6 +154,7 @@ resolve_hl_dx_date <- function(dx_dates, tr_rec, hl_codes, decisions = NULL, rul
                                  use_tr ~ "tr_hl_record",
                                  !is.na(d$code_date) ~ "code_first",
                                  TRUE ~ "none")
+  d$use_tr <- use_tr
   d <- d[!is.na(d$ID), , drop = FALSE]
   sel_new <- rule == "new"
   dplyr::tibble(
@@ -153,7 +163,8 @@ resolve_hl_dx_date <- function(dx_dates, tr_rec, hl_codes, decisions = NULL, rul
     first_hl_dx_source = if (sel_new) d$source_new else d$source_old,
     hl_dx_date_path = if (sel_new) d$path_new else "old_min_any_tr",
     date_old = d$date_old, source_old = d$source_old,
-    date_new = d$date_new, source_new = d$source_new)
+    date_new = d$date_new, source_new = d$source_new,
+    new_tr_basis = ifelse(d$use_tr, d$tr_hl_basis, NA_character_))
 }
 
 #' Direction and size band of the date change (new minus old, days).
@@ -284,5 +295,97 @@ hl_dx_cohort_date_waterfall <- function(old_ids, new_ids, res, site_map) {
   out <- out |> dplyr::left_join(any_masked, by = "step") |>
     dplyr::mutate(n_display = ifelse(site == "ALL" & !is.na(am) & n > 10, "<11", n_display)) |>
     dplyr::select(step, site, n, n_display)
+  # complementary: within a site, a "new" total within 1-10 of the "old" total is masked as well
+  for (s in unique(out$site)) {
+    io <- which(out$site == s & out$step == "old"); inw <- which(out$site == s & out$step == "new")
+    if (length(io) == 1L && length(inw) == 1L)
+      out$n_display[c(io, inw)] <- suppress_close_totals(c(out$n[io], out$n[inw]))
+  }
+  out
+}
+
+#' Direction x site totals of date changes (no bands). Same masking as hl_dx_date_change_by_site(),
+#' plus complementary suppression of "unchanged": it is masked when the patients not unchanged in
+#' that site number 1-10, and when any other direction of that site (or ALL) is hidden
+#' (otherwise total - unchanged reveals it).
+#' @return tibble(direction, site, n, n_display)
+hl_dx_direction_totals <- function(res, site_map) {
+  cls <- hl_dx_date_change_class(res)
+  sm <- site_map |> dplyr::mutate(ID = as.character(ID), site = as.character(site)) |>
+    dplyr::distinct(ID, .keep_all = TRUE)
+  cls$site <- sm$site[match(cls$ID, sm$ID)]
+  cls$site[is.na(cls$site)] <- "Not in DEMOGRAPHIC"
+  by_site <- cls |> dplyr::count(direction, site, name = "n")
+  all_row <- cls |> dplyr::count(direction, name = "n") |> dplyr::mutate(site = "ALL")
+  out <- dplyr::bind_rows(all_row, by_site)
+  out$n_display <- supp_cell(out$n)
+  masked_dir <- by_site |> dplyr::filter(n >= 1, n <= 10) |> dplyr::pull(direction) |> unique()
+  site_rule <- out$site == "ALL" & out$direction %in% masked_dir & out$n > 10
+  out$n_display[site_rule] <- "<11"
+  for (s in unique(out$site)) {
+    rows <- which(out$site == s)
+    iu <- rows[out$direction[rows] == "unchanged"]
+    if (length(iu) != 1L) next
+    n_other <- sum(out$n[setdiff(rows, iu)])
+    # any other direction hidden in this site: total - unchanged would reveal it, so hide unchanged too
+    other_masked <- any(out$n_display[setdiff(rows, iu)] == "<11")
+    if ((n_other >= 1 && n_other <= 10) || other_masked) out$n_display[iu] <- "<11"
+  }
+  out[order(out$site != "ALL", out$site, out$direction), ]
+}
+
+#' Console line for the date comparison, built from the same objects the workbook uses, so the
+#' "changed" figure is the waterfall dates_changed ALL display (not a separate count).
+#' @param tot output of hl_dx_direction_totals()
+#' @param wf output of hl_dx_cohort_date_waterfall()
+hl_dx_dates_line <- function(tot, wf) {
+  a <- tot[tot$site == "ALL", ]
+  ch <- wf$n_display[wf$step == "dates_changed" & wf$site == "ALL"]
+  paste0("changed ", ch, "; ", paste(a$direction, a$n_display, sep = "=", collapse = "; "))
+}
+
+HLDX_PRE_BANDS <- c("<1 year", "1-<2 years", "2-<5 years", "5-<10 years", ">=10 years")
+
+#' Dates before the study window and before the patient's first encounter, old rule vs new rule.
+#' Reporting only: the rule is not changed (config HL_DX_PRE_WINDOW).
+#' @param res resolve_hl_dx_date() output, restricted to the cohort
+#' @param first_enc data frame ID, first_enc (earliest non-sentinel ENCOUNTER ADMIT_DATE per patient)
+#' @param study_start Date
+#' @return tibble(rule, metric, band, n, n_display)
+hl_dx_pre_window_summary <- function(res, first_enc, study_start = as.Date("2012-01-01")) {
+  fe <- as.Date(first_enc$first_enc[match(as.character(res$ID), as.character(first_enc$ID))])
+  count_rule <- function(d, rule) {
+    d <- as.Date(d); has <- !is.na(d)
+    before <- has & d < study_start
+    yrs <- as.numeric(study_start - d) / 365.25
+    bnd <- dplyr::case_when(!before ~ NA_character_, yrs < 1 ~ HLDX_PRE_BANDS[1], yrs < 2 ~ HLDX_PRE_BANDS[2],
+                             yrs < 5 ~ HLDX_PRE_BANDS[3], yrs < 10 ~ HLDX_PRE_BANDS[4], TRUE ~ HLDX_PRE_BANDS[5])
+    dplyr::bind_rows(
+      dplyr::tibble(rule = rule, metric = "patients with a date", band = "", n = sum(has)),
+      dplyr::tibble(rule = rule, metric = "date before study start", band = "", n = sum(before)),
+      dplyr::tibble(rule = rule, metric = "date before study start", band = HLDX_PRE_BANDS,
+                    n = vapply(HLDX_PRE_BANDS, function(b) sum(bnd %in% b), numeric(1))),
+      dplyr::tibble(rule = rule, metric = "patients with a first encounter date", band = "",
+                    n = sum(has & !is.na(fe))),
+      dplyr::tibble(rule = rule, metric = "date before first encounter in the data", band = "",
+                    n = sum(has & !is.na(fe) & d < fe)))
+  }
+  out <- dplyr::bind_rows(count_rule(res$date_old, "old"), count_rule(res$date_new, "new"))
+  out$n_display <- supp_cell(out$n)
+  key <- paste(out$metric, out$band)
+  # old vs new totals within 1-10 of each other: mask the new one (rule 2); its bands follow it
+  masked_new_total <- character(0)
+  for (k in unique(key)) {
+    io <- which(key == k & out$rule == "old"); inw <- which(key == k & out$rule == "new")
+    if (out$band[inw] != "") next
+    out$n_display[c(io, inw)] <- suppress_close_totals(c(out$n[io], out$n[inw]))
+    if (out$band[inw] == "" && out$n_display[inw] == "<11" && out$n[inw] > 10) masked_new_total <- c(masked_new_total, out$metric[inw])
+  }
+  # bands of one rule: one masked band forces the smallest other band to be masked (rule 3)
+  for (r in c("old", "new")) {
+    ib <- which(out$rule == r & out$metric == "date before study start" & out$band != "")
+    out$n_display[ib] <- suppress_cells_complementary(out$n[ib])
+    if ("date before study start" %in% masked_new_total && r == "new") out$n_display[ib] <- "<11"
+  }
   out
 }
