@@ -8621,17 +8621,30 @@ check("R/216 parses, has a static-only mode, is read-only (writes no rds), and u
 # Phase 218: DOB source and >89 age masking -- helper behaviour plus structural check of R/218
 p218_s <- p213_rd("R/218_dob_age_masking_audit.R")
 p218_c <- p213_rd("R/00_config.R")
-check("R/218 parses; age_from_dob() gives 90 for a masked birth date and caps derived and registry ages at 90 (200 = 90, 999 = missing); no age above 90 is allowed; AGE_MASK_OPTION is gone from config and R/218 adds the registry-vs-DEMOGRAPHIC age sheet (Phase 218, D-AGE-1 closed)",
-      nzchar(p218_s) && !inherits(try(parse(text = p218_s), silent = TRUE), "try-error") &&
-        !grepl("AGE_MASK_OPTION <-", p218_c, fixed = TRUE) &&
-        !grepl("R218_AGE_MASK_OPTION", p218_c, fixed = TRUE) &&
-        grepl("registry_vs_demog_age", p218_s, fixed = TRUE) &&
-        { r218 <- age_clean_tr_age(c(45, 200, 999, 95))
-          identical(r218$tr_age_num, c(45, 90, NA, 90)) && identical(r218$tr_age_missing, c(FALSE, FALSE, TRUE, FALSE)) &&
-            identical(age_dob_masked(as.Date(c("1900-01-01", "1950-03-15"))), c(TRUE, FALSE)) &&
-            identical(age_from_dob(c("01JAN1900", "1920-01-01", "1960-06-15"), as.Date("2020-06-14")), c(90, 90, 59)) &&
-            inherits(try(age_assert_max_90(91), silent = TRUE), "try-error") &&
-            !exists("age_derive_dx") })
+p218_parse_ok <- function(txt) nzchar(txt) && !inherits(try(parse(text = txt), silent = TRUE), "try-error")
+# Code-only test: SYMBOL tokens (assignment targets, uses) and env-var names held in strings; comments and other strings are ignored
+p218_uses_symbol <- function(txt, sym, env_name) {
+  pd <- utils::getParseData(parse(text = txt, keep.source = TRUE))
+  any(pd$token %in% c("SYMBOL", "SYMBOL_FUNCTION_CALL", "SYMBOL_SUB", "SYMBOL_FORMALS") & pd$text == sym) ||
+    any(pd$token == "STR_CONST" & grepl(env_name, pd$text, fixed = TRUE))
+}
+check("Phase 218: R/218 parses", p218_parse_ok(p218_s))
+check("Phase 218: the removed age mask option switch is not assigned or used in code in R/00_config.R or R/218 (comments and strings ignored)",
+      p218_parse_ok(p218_c) && p218_parse_ok(p218_s) &&
+        !p218_uses_symbol(p218_c, "AGE_MASK_OPTION", "R218_AGE_MASK_OPTION") &&
+        !p218_uses_symbol(p218_s, "AGE_MASK_OPTION", "R218_AGE_MASK_OPTION"))
+check("Phase 218: R/218 adds the registry-vs-DEMOGRAPHIC age sheet registry_vs_demog_age",
+      grepl("registry_vs_demog_age", p218_s, fixed = TRUE))
+check("Phase 218: age_clean_tr_age() caps registry ages at 90 (200 = 90, 999 = missing)",
+      { r218 <- age_clean_tr_age(c(45, 200, 999, 95))
+        identical(r218$tr_age_num, c(45, 90, NA, 90)) && identical(r218$tr_age_missing, c(FALSE, FALSE, TRUE, FALSE)) })
+check("Phase 218: age_dob_masked() flags a masked (1900) birth date",
+      identical(age_dob_masked(as.Date(c("1900-01-01", "1950-03-15"))), c(TRUE, FALSE)))
+check("Phase 218: age_from_dob() gives 90 for a masked birth date and caps derived ages at 90",
+      identical(age_from_dob(c("01JAN1900", "1920-01-01", "1960-06-15"), as.Date("2020-06-14")), c(90, 90, 59)))
+check("Phase 218: age_assert_max_90() stops on an age above 90",
+      inherits(try(age_assert_max_90(91), silent = TRUE), "try-error"))
+check("Phase 218: the old age_derive_dx() helper no longer exists", !exists("age_derive_dx"))
 p218_callers <- vapply(c("R/14_build_cohort.R", "R/29_first_line_and_death_analysis.R", "R/142_gantt_180_export.R",
                          "R/52_gantt_v2_export.R", "R/109_med_admin_dispensing_fix_impact_audit.R",
                          "R/183_mice_sensitivity_distance.R", "R/184_modality_rate_model.R", "R/53_death_date_validation.R"),

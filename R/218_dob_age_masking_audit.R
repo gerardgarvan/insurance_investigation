@@ -38,7 +38,7 @@ key <- data.frame(Field = c("Phase", "Run date", "DOB source (AGE-02)", "Age rul
                             "D-AGE-1 status", "Suppression"),
                   Value = c("218 (AGE-01..06)", RUN_DATE, "DEMOGRAPHIC.BIRTH_DATE",
                             "masked birth date = 90 (90 or older); derived or registry 90-120 capped at 90; registry 200 = 90; 999, negative, above 120 = missing",
-                            "CLOSED 2026-12-10 (analyst decision): numeric-90 rule; AGE_MASK_OPTION removed",
+                            "CLOSED 2026-12-10 (analyst decision): numeric-90 rule; the age mask option switch was removed",
                             "counts 1-10 shown as <11"))
 sheets <- list(KEY = key,
                dob_masked = data.frame(measure = c("DEMOGRAPHIC patients", "dob_masked", "BIRTH_DATE missing"),
@@ -150,7 +150,7 @@ for (tb in names(TR_SPECS)) {
     message(glue("  {tb} corrected >89: year-level certain {age_fmt_n(b$patients_over89_year_certain)}, ",
                  "possible {age_fmt_n(b$patients_over89_year_possible)}; DXAGE 200 {age_fmt_n(b$patients_dxage_200)}; ",
                  "DXAGE 999 {age_fmt_n(b$patients_dxage_999)}"))
-    message(glue("  {tb} same problem as TR2 (stored year 1905 on every non-NA row, recovered year matches DEMOGRAPHIC)? ",
+    message(glue("  {tb} birth-year day-count problem present (stored year 1905 on every non-NA row)?",
                  "{if (b$rows_stored_date_other_year == 0 && b$rows_year_of_stored_date_1905 > 0) 'stored-date test: YES' else 'stored-date test: NO'}"))
   } else {
     message(glue("  {tb}: patients {age_fmt_n(tr_cnt[[tb]]$patients)}; masked DOB {age_fmt_n(tr_cnt[[tb]]$dob_masked_1900)}; ",
@@ -246,7 +246,7 @@ sheets$AGE01_notes <- data.frame(note = c(
   "PROPOSED RULE (pending team confirmation): tr_demo_dob_conflict = a TR1 (DATE_OF_BIRTH year) or TR2 (BDATE recovered year) birth year more than one year from the unmasked DEMOGRAPHIC birth year; TR3 and masked years skipped. Counts in sheet tr_demo_dob_conflict. R/219 reports how many confirmed HL dates change when flagged patients use the first HL diagnosis-code date (HL_DX_DOB_CONFLICT_SWITCH).",
   "Registry age cleaning: a negative registry age, and an age above 120 other than 200 and 999, is treated as missing (columns age_negative, age_implausible_gt120 in tr_masks).",
   "D-AGE-1 CLOSED 2026-12-10 (analyst): age from DEMOGRAPHIC.BIRTH_DATE only; masked birth date stored as 90 (90 or older); derived or registry ages 90-120 capped at 90; registry 200 = 90, 999 = missing; no categorical conversion now (age_category() kept, unused).",
-  "Registry vs DEMOGRAPHIC age: sheet registry_vs_demog_age (registry age vs completed years from BIRTH_DATE at the registry diagnosis date, by table and band; expected 2026-12-10 check: 1,073 of 1,092 comparable the same, 19 differ, 12 by more than 5 years).",
+  "Registry vs DEMOGRAPHIC age: sheet registry_vs_demog_age (registry age vs completed years from BIRTH_DATE at the registry diagnosis date, by table and band; expected 2026-12-10 check: 1,075 of 1,092 comparable the same, 17 differ, 10 by more than 5 years; 2 records with a negative registry age are counted separately).",
   "Limitation: a masked birth date is based on age at report creation, not age at diagnosis; the stored 90 means 90 or older at that time, not necessarily at diagnosis."))
 sheets$KEY <- rbind(sheets$KEY, data.frame(
   Field = c("cohort_rds", "cohort_rds pinned", "gantt_csv", "gantt_csv pinned",

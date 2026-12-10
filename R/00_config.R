@@ -4752,7 +4752,7 @@ BV_CONSOLIDATION_SCT_WINDOW_DAYS <- 90L
 # Phase 218 (AGE-01..06): age rule, D-AGE-1 CLOSED 2026-12-10 (analyst decision). Age comes from
 #   DEMOGRAPHIC.BIRTH_DATE only; a masked birth date is stored as the number 90 (90 or older); any derived
 #   or registry age from 90 to 120 is capped at 90; registry 200 = 90, 999 = missing. The former
-#   AGE_MASK_OPTION a/b switch is removed. Helper: age_from_dob() in R/utils/utils_age_masking.R.
+#   age mask option switch (a/b) was removed. Helper: age_from_dob() in R/utils/utils_age_masking.R.
 # ------------------------------------------------------------------------------
 
 # ------------------------------------------------------------------------------
