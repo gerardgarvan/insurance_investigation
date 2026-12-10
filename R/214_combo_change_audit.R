@@ -1,6 +1,7 @@
 # ==============================================================================
 # 214_combo_change_audit.R -- Phase 214: chemo combination change audit (old vs new Gantt)
 # ==============================================================================
+# Inputs: old and new gantt_episodes_180 csv, old and new chemo combination csv, combo change list (pinned R214_* env vars; see Pinned inputs below).
 # Read-only audit. Accounts for every change in the set of distinct chemo drug_names
 # combinations between the old list (chemo_combo_check.csv) and the new Gantt
 # (unique_chemo_drugs.csv / gantt_episodes_180.csv), and attributes a cause per

@@ -1,6 +1,7 @@
 # ==============================================================================
 # 219_cohort_rules_report.R -- Phase 219: cohort rules report (DX-01..DX-05)
 # ==============================================================================
+# Inputs: DIAGNOSIS, ENCOUNTER, DEMOGRAPHIC, TUMOR_REGISTRY1/2/3 (DuckDB); EMM workbook; single_source_care rds; gantt_episodes_180.csv (R219_* env vars; see Pinned inputs below).
 # Read-only. Does NOT rerun the downstream chain (Phase 220) and does not write the cohort rds.
 # Outputs
 #   output/219_cohort_rules_<RUN_DATE>.xlsx   KEY sheet first; counts 1-10 -> "<11"; no patient IDs.

@@ -1,6 +1,7 @@
 # ==============================================================================
 # 215_tr_histology_descriptions.R -- Phase 215: tumor-registry histology code descriptions
 # ==============================================================================
+# Inputs: TUMOR_REGISTRY_ALL (DuckDB); ICD-O-3 term list and ICD-O-2 conversion reference files (CONFIG icdo3_histology_terms_path, icdo2_to_icdo3_path).
 # Gives every distinct histology code in TUMOR_REGISTRY_ALL a description from the
 # ICD-O-3 term list (data/reference), with ICD-O-2 conversion and an extract fallback.
 # Read-only; does not touch ICD_CODES$hl_histology / nhl_histology or any cohort rule.

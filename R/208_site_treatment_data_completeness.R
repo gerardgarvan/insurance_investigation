@@ -2,6 +2,7 @@
 # 208_site_treatment_data_completeness.R -- W-NOTX: per-site treatment-data
 #                                           completeness (analysis only)
 # ==============================================================================
+# Inputs: ENCOUNTER, PROCEDURES, PRESCRIBING, MED_ADMIN, DISPENSING, DIAGNOSIS (DuckDB); pinned R208_COHORT_RDS, R208_SSC_RDS, R208_203_RDS (see Pinned inputs below).
 # Unit: each SOURCE (site) present in ENCOUNTER.
 # Per site:
 #   - patients and encounters (ENCOUNTER)

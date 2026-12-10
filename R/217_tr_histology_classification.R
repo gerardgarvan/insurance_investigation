@@ -1,6 +1,7 @@
 # ==============================================================================
 # 217_tr_histology_classification.R -- Phase 217: TR histology classification (TR-01..TR-06)
 # ==============================================================================
+# Inputs: TUMOR_REGISTRY1/2/3 (DuckDB); staged tr_both, EMM, neither and sitetype files; reference/tr_histology_categories.csv; pinned flags rds (R217_* env vars; see Pinned inputs below).
 # Outputs
 #   output/tr_histology_classification_<RUN_DATE>.xlsx   KEY sheet first; counts 1-10 -> "<11";
 #       no patient IDs. Sheets: KEY, crosstab_before_after, transitions, code_level, hodgkin_range,

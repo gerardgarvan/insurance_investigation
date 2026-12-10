@@ -8607,6 +8607,29 @@ check("R/217 parses, stops if recomputed 'before' flags do not reproduce the pin
           r217$category_new[r217$hist4 == "9657"] == "HL" && r217$category_old[r217$hist4 == "9657"] != "HL" } &&
         identical(sort(ICD_CODES$tr_hl_histology), sort(c(ICD_CODES$hl_histology, "9657"))))
 
+# Phase 216: AM conformance audit -- structural check (the full run needs HiPerGator inputs)
+p216_s <- p213_rd("R/216_am_conformance_audit.R")
+p216_u <- p213_rd("R/utils/utils_am_audit.R")
+check("R/216 parses, has a static-only mode, is read-only (writes no rds), and utils_am_audit defines the rule matrix, GG tasks and count helpers (Phase 216)",
+      nzchar(p216_s) && !inherits(try(parse(text = p216_s), silent = TRUE), "try-error") &&
+        grepl("R216_STATIC_ONLY", p216_s, fixed = TRUE) &&
+        !grepl("saveRDS(", p216_s, fixed = TRUE) &&
+        all(vapply(c("am_rule_matrix_static <- function", "am_gg_tasks <- function", "am_death_gap_readings <- function",
+                     "am_tr_crosstab <- function", "am_hl_date_profile <- function", "am_write_workbook <- function"),
+                   function(x) grepl(x, p216_u, fixed = TRUE), logical(1))))
+
+# Phase 218: DOB source and >89 age masking -- helper behaviour plus structural check of R/218
+p218_s <- p213_rd("R/218_dob_age_masking_audit.R")
+p218_c <- p213_rd("R/00_config.R")
+check("R/218 parses; age helpers treat 200 as >89 and 999 as missing (never numeric), mark the 1900 DOB mask, and refuse a numeric age above 89; AGE_MASK_OPTION is a/b in config (Phase 218)",
+      nzchar(p218_s) && !inherits(try(parse(text = p218_s), silent = TRUE), "try-error") &&
+        grepl("R218_AGE_MASK_OPTION", p218_c, fixed = TRUE) &&
+        { r218 <- age_clean_tr_age(c(45, 200, 999))
+          identical(r218$tr_age_over89, c(FALSE, TRUE, FALSE)) && identical(r218$tr_age_missing, c(FALSE, FALSE, TRUE)) &&
+            all(is.na(r218$tr_age_num[2:3])) &&
+            identical(age_dob_masked(as.Date(c("1900-01-01", "1950-03-15"))), c(TRUE, FALSE)) &&
+            inherits(try(age_category(95), silent = TRUE), "try-error") })
+
 # Phase 219: cohort rules -- DX-03 (no TR HL patient excluded) and DX-04 (chemo-path guard), DX-02 date helper
 p219_47 <- p213_rd("R/47_cancer_summary_refined.R")
 p219_02 <- p213_rd("R/02_harmonize_payer.R")

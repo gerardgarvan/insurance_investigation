@@ -261,7 +261,11 @@ investigation_scripts <- c(
   "R/188_echo_rate_since_anthracycline.R",   # Echo rate since last anthracycline dose (Phase 188); encounter-grain dedup + window labeling; Anchor Comparison vs Phase 166; ECHO-01, ECHO-02
   "R/207_radiation_gap_probe.R",             # W-RAD (quick 261114-uzz): radiation-like evidence for registry-radiation patients without a pipeline Radiation/Proton episode; findings only
   "R/208_site_treatment_data_completeness.R", # W-NOTX (quick 261114-uzz): per-site treatment-table completeness vs R/203 no-treatment %; analysis only
-  "R/214_combo_change_audit.R"               # Phase 214: chemo combination change audit (old vs new Gantt); analysis only; COMBO-01..07
+  "R/214_combo_change_audit.R",              # Phase 214: chemo combination change audit (old vs new Gantt); analysis only; COMBO-01..07
+  "R/216_am_conformance_audit.R",            # Phase 216: AM rule audit + count reproduction; read-only; stops if pinned inputs are missing (AUDIT-01..04)
+  "R/217_tr_histology_classification.R",     # Phase 217: TR histology classification, HL x NHL crosstab before/after; analysis only (TR-01..06)
+  "R/218_dob_age_masking_audit.R",           # Phase 218: DOB source and >89 masking audit; analysis only (AGE-01..06)
+  "R/219_cohort_rules_report.R"              # Phase 219: confirmed HL dx date old vs new, DX-03/DX-04 guards; analysis only (DX-01..05)
 )
 
 for (script in investigation_scripts) {

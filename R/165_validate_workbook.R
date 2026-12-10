@@ -1,6 +1,8 @@
 # ==============================================================================
 # 165_validate_workbook.R -- Standalone validator for R/165 output workbook
 # ==============================================================================
+# Inputs: output/distance_cbc_association_*.xlsx workbook (pinned with env var R165_VALIDATE_WB; see Argument below).
+# Outputs: none (PASS/FAIL console lines; writes no file).
 #
 # Purpose:
 #   Run nine structural and content checks on the distance_cbc_association_*.xlsx
