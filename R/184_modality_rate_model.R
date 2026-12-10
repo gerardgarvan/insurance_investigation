@@ -1024,7 +1024,7 @@ fit_adjusted <- tryCatch({
     dplyr::left_join(anchor_dates, by = "ID") |>
     dplyr::mutate(
       birth_date    = as.Date(BIRTH_DATE),
-      age_at_anchor = as.numeric(anchor_date - birth_date) / 365.25
+      age_at_anchor = age_from_dob(birth_date, anchor_date, fractional = TRUE)   # Phase 218: masked -> 90, 90-120 capped at 90
     ) |>
     dplyr::select(ID, age_at_anchor, sex_raw = SEX)
 

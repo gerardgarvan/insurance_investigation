@@ -284,12 +284,10 @@ cohort <- cohort %>%
   left_join(enrollment_dates, by = "ID") %>%
   materialize() %>%
   mutate(
-    age_at_enr_start = as.integer(
-      time_length(interval(BIRTH_DATE, enr_start_date), "years")
-    ),
-    age_at_enr_end = as.integer(
-      time_length(interval(BIRTH_DATE, enr_end_date), "years")
-    )
+    # Phase 218 (D-AGE-1 closed 2026-12-10): age_from_dob() gives 90 for a masked (1900) birth date
+    # and caps derived ages of 90-120 at 90 (R/utils/utils_age_masking.R).
+    age_at_enr_start = as.integer(age_from_dob(BIRTH_DATE, enr_start_date)),
+    age_at_enr_end = as.integer(age_from_dob(BIRTH_DATE, enr_end_date))
   )
 
 message(glue("  Patients with enrollment dates: {sum(!is.na(cohort$enr_start_date))}"))
@@ -448,8 +446,9 @@ message("\n--- Age & DX Year Derivation ---")
 cohort <- cohort %>%
   mutate(
     # first_hl_dx_date is already NA for 1900 sentinels (nullified in Section 4)
-    age_at_dx_raw = as.integer(time_length(interval(BIRTH_DATE, first_hl_dx_date), "years")),
-    # Validate: set impossible ages to NA (negatives = date error, >120 = sentinel/error)
+    # Phase 218: masked birth date -> 90 (90 or older); derived 90-120 capped at 90; negative or >120 -> NA.
+    age_at_dx_raw = as.integer(age_from_dob(BIRTH_DATE, first_hl_dx_date)),
+    # Validate (kept as a safety net; age_from_dob() already returns NA outside 0-120)
     age_at_dx = if_else(
       !is.na(age_at_dx_raw) & age_at_dx_raw >= 0L & age_at_dx_raw <= 120L,
       age_at_dx_raw,

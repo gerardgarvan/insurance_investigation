@@ -8621,14 +8621,23 @@ check("R/216 parses, has a static-only mode, is read-only (writes no rds), and u
 # Phase 218: DOB source and >89 age masking -- helper behaviour plus structural check of R/218
 p218_s <- p213_rd("R/218_dob_age_masking_audit.R")
 p218_c <- p213_rd("R/00_config.R")
-check("R/218 parses; age helpers treat 200 as >89 and 999 as missing (never numeric), mark the 1900 DOB mask, and refuse a numeric age above 89; AGE_MASK_OPTION is a/b in config (Phase 218)",
+check("R/218 parses; age_from_dob() gives 90 for a masked birth date and caps derived and registry ages at 90 (200 = 90, 999 = missing); no age above 90 is allowed; AGE_MASK_OPTION is gone from config and R/218 adds the registry-vs-DEMOGRAPHIC age sheet (Phase 218, D-AGE-1 closed)",
       nzchar(p218_s) && !inherits(try(parse(text = p218_s), silent = TRUE), "try-error") &&
-        grepl("R218_AGE_MASK_OPTION", p218_c, fixed = TRUE) &&
-        { r218 <- age_clean_tr_age(c(45, 200, 999))
-          identical(r218$tr_age_over89, c(FALSE, TRUE, FALSE)) && identical(r218$tr_age_missing, c(FALSE, FALSE, TRUE)) &&
-            all(is.na(r218$tr_age_num[2:3])) &&
+        !grepl("AGE_MASK_OPTION <-", p218_c, fixed = TRUE) &&
+        !grepl("R218_AGE_MASK_OPTION", p218_c, fixed = TRUE) &&
+        grepl("registry_vs_demog_age", p218_s, fixed = TRUE) &&
+        { r218 <- age_clean_tr_age(c(45, 200, 999, 95))
+          identical(r218$tr_age_num, c(45, 90, NA, 90)) && identical(r218$tr_age_missing, c(FALSE, FALSE, TRUE, FALSE)) &&
             identical(age_dob_masked(as.Date(c("1900-01-01", "1950-03-15"))), c(TRUE, FALSE)) &&
-            inherits(try(age_category(95), silent = TRUE), "try-error") })
+            identical(age_from_dob(c("01JAN1900", "1920-01-01", "1960-06-15"), as.Date("2020-06-14")), c(90, 90, 59)) &&
+            inherits(try(age_assert_max_90(91), silent = TRUE), "try-error") &&
+            !exists("age_derive_dx") })
+p218_callers <- vapply(c("R/14_build_cohort.R", "R/29_first_line_and_death_analysis.R", "R/142_gantt_180_export.R",
+                         "R/52_gantt_v2_export.R", "R/109_med_admin_dispensing_fix_impact_audit.R",
+                         "R/183_mice_sensitivity_distance.R", "R/184_modality_rate_model.R", "R/53_death_date_validation.R"),
+                       function(f) grepl("age_from_dob(", p213_rd(f), fixed = TRUE), logical(1))
+check("Phase 218: every script that derives an age from BIRTH_DATE (R/14, 29, 52, 53, 109, 142, 183, 184) calls age_from_dob()",
+      all(p218_callers))
 
 # Phase 219: cohort rules -- DX-03 (no TR HL patient excluded) and DX-04 (chemo-path guard), DX-02 date helper
 p219_47 <- p213_rd("R/47_cancer_summary_refined.R")

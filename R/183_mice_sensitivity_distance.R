@@ -430,7 +430,7 @@ if (demo_avail && !is.null(age_sex)) {
     dplyr::left_join(anchors, by = "ID") |>
     dplyr::transmute(
       ID,
-      age_at_anchor = as.numeric(difftime(anchor, BIRTH_DATE, units = "days")) / 365.25,
+      age_at_anchor = age_from_dob(BIRTH_DATE, anchor, fractional = TRUE),   # Phase 218: masked -> 90, 90-120 capped at 90
       sex_raw = SEX)
   # Join to cohort patients BEFORE creating factor — prevents empty-level polyreg failures.
   # Merge any category with fewer than 11 cohort patients into "Other/Unknown".

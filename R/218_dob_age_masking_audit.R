@@ -1,9 +1,11 @@
 # ==============================================================================
 # Script:  218_dob_age_masking_audit.R
-# Phase:   218 (AGE-01..06) -- READ-ONLY audit of DOB source and >89 masking
+# Phase:   218 (AGE-01..06) -- READ-ONLY audit of DOB source and age masking
+# Rule:    D-AGE-1 closed 2026-12-10: age from DEMOGRAPHIC.BIRTH_DATE only; masked birth date = 90
+#          (90 or older); derived or registry ages 90-120 capped at 90; registry 200 = 90, 999 missing.
 # Purpose: Part 1: DEMOGRAPHIC.BIRTH_DATE masked n (expect 215, AGE-03).
 #          Part 2: TR DOB / age mask counts per table, tr_neither age_at_dx counts (AGE-01),
-#          before/after age at diagnosis table (AGE-06), D-AGE-1 option a vs b patient count.
+#          before/after age at diagnosis table (AGE-06), registry-vs-DEMOGRAPHIC age consistency check.
 # Inputs:  DuckDB DEMOGRAPHIC (ID, BIRTH_DATE) -- probe .planning/schemas/184_schema_20261016.md.
 #          DuckDB TUMOR_REGISTRY1/2/3 -- probe .planning/schemas/218_tr_age_schema_20261209.md.
 #          R218_COHORT_RDS  default output/confirmed_hl_cohort.rds (ID, first_hl_dx_date; probe 203 s.1)
@@ -32,10 +34,11 @@ close_pcornet_con()
 message(glue("  DEMOGRAPHIC patients {age_fmt_n(demog$n_all)}; dob_masked {age_fmt_n(demog$n_masked)} (AM: 215); BIRTH_DATE NA {age_fmt_n(demog$n_null)}"))
 if (isTRUE(demog$n_masked == 215)) message("  n=215 reproduced") else message("  n=215 NOT reproduced: report both numbers")
 
-key <- data.frame(Field = c("Phase", "Run date", "DOB source (AGE-02)", "D-AGE-1 option in use (config)",
+key <- data.frame(Field = c("Phase", "Run date", "DOB source (AGE-02)", "Age rule",
                             "D-AGE-1 status", "Suppression"),
-                  Value = c("218 (AGE-01..06)", RUN_DATE, "DEMOGRAPHIC.BIRTH_DATE", AGE_MASK_OPTION,
-                            "OPEN: team decision; counts for both options reported in sheet DAGE1_a_vs_b",
+                  Value = c("218 (AGE-01..06)", RUN_DATE, "DEMOGRAPHIC.BIRTH_DATE",
+                            "masked birth date = 90 (90 or older); derived or registry 90-120 capped at 90; registry 200 = 90; 999, negative, above 120 = missing",
+                            "CLOSED 2026-12-10 (analyst decision): numeric-90 rule; AGE_MASK_OPTION removed",
                             "counts 1-10 shown as <11"))
 sheets <- list(KEY = key,
                dob_masked = data.frame(measure = c("DEMOGRAPHIC patients", "dob_masked", "BIRTH_DATE missing"),
@@ -83,7 +86,7 @@ dem$dem_unmasked <- !is.na(dem$dem_year) & dem$dem_year != AGE_MASK_YEAR
 # TR2/TR3 BDATE is a birth YEAR ingested as a spreadsheet day count (R/utils/utils_dates.R:114-119).
 # It is never used as a date: age_tr_birth_year() recovers the year; registry age comes from DXAGE.
 TR_BDATE_TABLES <- c("TUMOR_REGISTRY2", "TUMOR_REGISTRY3")
-tr_rows <- list(); dob_recs <- list(); tr_cnt <- list(); bd_cnt <- list(); age_sources <- character(0)
+tr_rows <- list(); dob_recs <- list(); age_cmp_recs <- list(); tr_cnt <- list(); bd_cnt <- list(); age_sources <- character(0)
 for (tb in names(TR_SPECS)) {
   s <- TR_SPECS[[tb]]
   is_bd <- tb %in% TR_BDATE_TABLES
@@ -135,6 +138,8 @@ for (tb in names(TR_SPECS)) {
   tr_rows[[tb]] <- d[, c("ID", "age", "dx")]
   # Proposed rule (pending team confirmation): registry vs DEMOGRAPHIC birth-year conflict; TR3 skipped.
   dob_recs[[tb]] <- age_tr_demo_dob_records(d$ID, rep(tb, nrow(d)), d$dob, dem$ID, dem$dob)
+  # Consistency check: registry age (AGE_AT_DIAGNOSIS / DXAGE) vs age from DEMOGRAPHIC.BIRTH_DATE at the registry dx date.
+  age_cmp_recs[[tb]] <- age_registry_vs_demog(d$ID, rep(tb, nrow(d)), d$age, as.Date(d$dx), dem$ID, dem$dob)
   if (is_bd) {
     b <- bd_cnt[[tb]]
     message(glue("  {tb} BDATE day-count test: rows {age_fmt_n(b$rows)}; stored-date year 1905 {age_fmt_n(b$rows_year_of_stored_date_1905)}; ",
@@ -153,6 +158,19 @@ for (tb in names(TR_SPECS)) {
                  "DOB-derived age >89 {age_fmt_n(tr_cnt[[tb]]$dob_age_over89)} (masked DOB {age_fmt_n(tr_cnt[[tb]]$dob_age_over89_and_masked)})"))
   }
 }
+# Registry age vs DEMOGRAPHIC-derived age (completed years at the registry diagnosis date), by table.
+age_cmp_rec <- do.call(rbind, age_cmp_recs)
+age_cmp_cnt <- age_registry_vs_demog_counts(age_cmp_rec)
+age_cmp_out <- age_cmp_cnt[, c("table", "band", "records_display", "patients_display")]
+names(age_cmp_out) <- c("table", "band", "records", "patients")
+for (tb in c(names(TR_SPECS), "ALL")) {
+  k <- age_cmp_cnt[age_cmp_cnt$table == tb, ]; g <- function(b) k$records_display[k$band == b]
+  message(glue("  age check {tb}: comparable {g('comparable total')}; same {g('same')}; differs 1y {g('differs by 1 year')}; ",
+               "2-5y {g('differs by 2-5 years')}; >5y {g('differs by more than 5 years')}; registry 200/999 {g('registry age 200 or 999')}; ",
+               "negative/implausible {g('registry age negative or implausible')}; demographic masked {g('demographic date masked, valid registry age')}; ",
+               "missing {g('missing')}"))
+}
+sheets$registry_vs_demog_age <- age_cmp_out
 # tr_demo_dob_conflict: registry birth year vs DEMOGRAPHIC birth year differs by more than one year.
 dob_rec <- do.call(rbind, dob_recs)
 conf_cnt <- age_tr_demo_dob_conflict_counts(dob_rec)
@@ -190,19 +208,15 @@ nf_all <- nf_tab[nf_tab$source_table == "ALL", ]
 message(glue("  tr_neither age_at_dx: rows {age_fmt_n(nf_all$rows)}; 200 {age_fmt_n(nf_all$age_200)}; ",
              "other >89 {age_fmt_n(nf_all$age_over89_other)}; non-numeric {age_fmt_n(nf_all$age_non_numeric)}"))
 
-# Cohort-level AGE-06 and D-AGE-1. dob = DEMOGRAPHIC.BIRTH_DATE (AGE-02); dx = first_hl_dx_date.
+# Cohort-level AGE-06. dob = DEMOGRAPHIC.BIRTH_DATE (AGE-02); dx = first_hl_dx_date. Registry ages are not used.
 cohort <- readRDS(pin_cohort$path)
 if (!all(c("ID", "first_hl_dx_date") %in% names(cohort))) stop("[R218] cohort lacks ID / first_hl_dx_date")
 cohort <- as.data.frame(cohort)[, c("ID", "first_hl_dx_date")]
-# TR age per patient: row with earliest TR dx date (raw value; helper cleans 200 / 999).
-tr_all <- dplyr::bind_rows(tr_rows)
-tr_all <- tr_all[order(tr_all$ID, is.na(tr_all$dx), tr_all$dx), ]
-tr_pat <- tr_all[!duplicated(tr_all$ID), c("ID", "age")]
-co <- merge(merge(cohort, dem, by = "ID", all.x = TRUE), tr_pat, by = "ID", all.x = TRUE)
-message(glue("  cohort {age_fmt_n(nrow(co))} patients; with TR age row {age_fmt_n(sum(!is.na(co$age)))}"))
-a <- age_derive_dx(co$dob, co$first_hl_dx_date, co$age, option = "a")
-b <- age_derive_dx(co$dob, co$first_hl_dx_date, co$age, option = "b")
-age_assert_no_numeric_over89(a$age_at_dx); age_assert_no_numeric_over89(b$age_at_dx)
+co <- merge(cohort, dem, by = "ID", all.x = TRUE)
+message(glue("  cohort {age_fmt_n(nrow(co))} patients"))
+co$dob_masked <- age_dob_masked(co$dob)
+co$age_new <- age_from_dob(co$dob, co$first_hl_dx_date)
+age_assert_max_90(co$age_new)
 co$naive <- naive_age(as.Date(co$dob), as.Date(co$first_hl_dx_date))
 
 g <- utils::read.csv(pin_gantt$path, colClasses = "character", check.names = FALSE)
@@ -211,43 +225,35 @@ g_age <- suppressWarnings(as.numeric(g$age_at_episode[g$treatment_type == "HL Di
 age06 <- rbind(
   age_summary_row("before: gantt_episodes_180 age_at_episode (HL Diagnosis rows)", g_age),
   age_summary_row("before: raw DEMOGRAPHIC DOB at first_hl_dx_date (no mask handling)", co$naive),
-  age_summary_row("after: option a (D-AGE-1 default)", a$age_at_dx, a$age_over89),
-  age_summary_row("after: option b", b$age_at_dx, b$age_over89))
-age06$n_masked_dob <- age_fmt_n(c(NA, sum(a$dob_masked), sum(a$dob_masked), sum(b$dob_masked)))
+  age_summary_row("after: numeric-90 rule (D-AGE-1 closed 2026-12-10), age_from_dob() at first_hl_dx_date", co$age_new))
+age06$n_masked_dob <- age_fmt_n(c(NA, sum(co$dob_masked), sum(co$dob_masked)))
+age06$n_masked_dob_carrying_90 <- age_fmt_n(c(NA, NA, sum(co$dob_masked & co$age_new %in% AGE_MASKED_VALUE)))
 message("  AGE-06 before/after:")
 for (i in seq_len(nrow(age06)))
-  message(glue("    {age06$version[i]}: max {age06$max_numeric_age[i]}; n>89 {age06$n_over_89[i]}; n missing {age06$n_missing[i]}"))
-
-diffr <- age_option_diff(co$dob, co$first_hl_dx_date, co$age)
-message(glue("  D-AGE-1: option a vs b differ for {age_fmt_n(diffr$n_differ)} of {age_fmt_n(diffr$n_patients)} patients ",
-             "(masked DOB {age_fmt_n(diffr$n_masked)})"))
-dage <- data.frame(measure = c("cohort patients", "dob_masked patients", "patients whose age category differs, option a vs b"),
-                   n = age_fmt_n(c(diffr$n_patients, diffr$n_masked, diffr$n_differ)))
-src_tab <- function(x, lab) { t <- table(x$age_source); data.frame(option = lab, age_source = names(t), n = age_fmt_n(as.integer(t))) }
-cat_tab <- function(x, lab) { t <- table(x$age_cat); data.frame(option = lab, age_cat = names(t), n = age_fmt_n(as.integer(t))) }
+  message(glue("    {age06$version[i]}: max {age06$max_age[i]}; n>89 {age06$n_age_gt_89[i]}; n=90 {age06$n_age_equal_90[i]}; n missing {age06$n_missing[i]}"))
+message(glue("  cohort patients with a masked birth date carrying 90: {age_fmt_n(sum(co$dob_masked & co$age_new %in% AGE_MASKED_VALUE))} (analyst count: 207)"))
 
 sheets$tr_masks             <- tr_counts_out
 sheets$tr_bdate_daycount    <- bd_out
 sheets$tr_neither_age_at_dx <- nf_out
 sheets$AGE06_before_after   <- age06
-sheets$DAGE1_a_vs_b         <- dage
-sheets$age_source           <- rbind(src_tab(a, "a"), src_tab(b, "b"))
-sheets$age_category         <- rbind(cat_tab(a, "a"), cat_tab(b, "b"))
 sheets$AGE01_notes <- data.frame(note = c(
   "Code: no cohort script reads TR DATE_OF_BIRTH / BDATE for age; R/14 age_at_dx uses DEMOGRAPHIC.BIRTH_DATE (218-CONTEXT.md).",
   "tr_neither_hl_nhl_dx.csv has age_at_dx as a character column and no script in R/ builds that file (probe 217); counts of 200 / 999 / >89 are in sheet tr_neither_age_at_dx.",
   "TR DOB mask counts per table: sheet tr_masks (TR1 DATE_OF_BIRTH real date; TR2/TR3 BDATE are not read as dates).",
   "AGE-01 RESOLVED, two causes of implausible ages: (1) the 1900 mask in DEMOGRAPHIC.BIRTH_DATE (207 cohort patients, raw maximum age 124); (2) TUMOR_REGISTRY2.BDATE is a birth year ingested as a spreadsheet day count (stored as year 1905), so DOB-derived TR2 ages (348 of 353 patients above 89, none masked) were an artifact.",
-  "TR2/TR3 BDATE: birth year = days since 1899-12-30 (sheet tr_bdate_daycount); recovered 1900 = mask. Registry age uses DXAGE (200 = >89, 999 = missing). Ingest line: R/utils/utils_dates.R:114-119, called from R/01_load_pcornet.R:517-521; ingest unchanged (follow-up: store integer BIRTH_YEAR).",
+  "TR2/TR3 BDATE: birth year = days since 1899-12-30 (sheet tr_bdate_daycount); recovered 1900 = mask. Registry age uses DXAGE (200 = 90, meaning 90 or older; 999 = missing). Ingest line: R/utils/utils_dates.R:114-119, called from R/01_load_pcornet.R:517-521; ingest unchanged (follow-up: store integer BIRTH_YEAR).",
   "PROPOSED RULE (pending team confirmation): tr_demo_dob_conflict = a TR1 (DATE_OF_BIRTH year) or TR2 (BDATE recovered year) birth year more than one year from the unmasked DEMOGRAPHIC birth year; TR3 and masked years skipped. Counts in sheet tr_demo_dob_conflict. R/219 reports how many confirmed HL dates change when flagged patients use the first HL diagnosis-code date (HL_DX_DOB_CONFLICT_SWITCH).",
   "Registry age cleaning: a negative registry age, and an age above 120 other than 200 and 999, is treated as missing (columns age_negative, age_implausible_gt120 in tr_masks).",
-  "Limitation: for patients with a masked birth date and no valid registry age, 'above 89 at diagnosis' is an assumption, because the mask is based on age at report creation, not age at diagnosis."))
+  "D-AGE-1 CLOSED 2026-12-10 (analyst): age from DEMOGRAPHIC.BIRTH_DATE only; masked birth date stored as 90 (90 or older); derived or registry ages 90-120 capped at 90; registry 200 = 90, 999 = missing; no categorical conversion now (age_category() kept, unused).",
+  "Registry vs DEMOGRAPHIC age: sheet registry_vs_demog_age (registry age vs completed years from BIRTH_DATE at the registry diagnosis date, by table and band; expected 2026-12-10 check: 1,073 of 1,092 comparable the same, 19 differ, 12 by more than 5 years).",
+  "Limitation: a masked birth date is based on age at report creation, not age at diagnosis; the stored 90 means 90 or older at that time, not necessarily at diagnosis."))
 sheets$KEY <- rbind(sheets$KEY, data.frame(
   Field = c("cohort_rds", "cohort_rds pinned", "gantt_csv", "gantt_csv pinned",
-            "tr_neither_csv", "tr_neither_csv pinned", "TR probe", "TR age per patient"),
+            "tr_neither_csv", "tr_neither_csv pinned", "TR probe", "Registry age use"),
   Value = c(pin_cohort$path, pin_cohort$pinned, pin_gantt$path, pin_gantt$pinned,
             pin_neither$path, pin_neither$pinned, "218_tr_age_schema_20261209.md",
-            "row with earliest TR dx date")))
+            "registry age only in sheet registry_vs_demog_age; not used for cohort ages")))
 sheets <- sheets[c("KEY", setdiff(names(sheets), "KEY"))]
 
 dir.create("output/internal", showWarnings = FALSE, recursive = TRUE)

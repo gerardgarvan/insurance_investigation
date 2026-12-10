@@ -1,20 +1,16 @@
 # Phase 218 addition: registry age cleaning and tr_demo_dob_conflict (proposed rule). Synthetic data only.
 source(file.path(here::here(), "R", "utils", "utils_age_masking.R"), local = TRUE)
 
-test_that("registry age: negative and above 120 (other than 200 / 999) are missing", {
+test_that("registry age: negative and above 120 (other than 200 / 999) are missing; 90-120 capped at 90", {
   r <- age_clean_tr_age(c(-3, -17, 121, 150, 500, 120, 90, 89, 200, 999, NA))
   expect_equal(r$tr_age_missing, c(TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE))
   expect_equal(r$tr_age_over89,  c(FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE))
-  expect_equal(r$tr_age_num, c(rep(NA_real_, 7), 89, NA, NA, NA))
+  expect_equal(r$tr_age_num, c(rep(NA_real_, 5), 90, 90, 89, 90, NA, NA))
   expect_false(any(r$tr_age_over89 & r$tr_age_missing))
 })
 
-test_that("age_derive_dx: implausible registry age on a masked DOB is not used", {
-  r <- age_derive_dx("01JAN1900", as.Date("2015-01-01"), tr_age = 130, option = "a")
-  expect_equal(r$age_source, "masked_dob_no_valid_tr_age")
-  expect_true(r$age_over89)
-  r2 <- age_derive_dx("01JAN1900", as.Date("2015-01-01"), tr_age = -4, option = "a")
-  expect_equal(r2$age_source, "masked_dob_no_valid_tr_age")
+test_that("age_from_dob does not take a registry age: a masked DOB is 90", {
+  expect_equal(age_from_dob("01JAN1900", as.Date("2015-01-01")), 90)
 })
 
 # TR2 BDATE is a day count from 1899-12-30: year 1950 -> 1950 days.

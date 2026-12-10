@@ -25,8 +25,8 @@ Source brief: `.planning/prompts/MILESTONE_am_conformance_tr_dx.md` (requirement
 - [ ] **AGE-01**: Identify and document which table/column supplied the DOB in the TR analysis file.
 - [ ] **AGE-02**: `DEMOGRAPHIC.BIRTH_DATE` is the single DOB source for all derived ages.
 - [ ] **AGE-03**: `dob_masked` added (TRUE when DOB is the 1900 mask); TR2 "1900" format handled explicitly; reproduce n=215 for DEMOGRAPHIC.
-- [ ] **AGE-04**: `AGE_AT_DIAGNOSIS` = 200 treated as ">89"; 999 (TR3) as missing; neither used as a number.
-- [ ] **AGE-05**: Categorical age variable with ">89" level; no numeric age from a masked DOB anywhere; assertion that no derived age exceeds 89 as a number.
+- [ ] **AGE-04**: `AGE_AT_DIAGNOSIS` = 200 read as 90 (90 or older); 999 (TR3) as missing (updated 2026-12-10 with D-AGE-1 closed).
+- [ ] **AGE-05**: A masked DOB is stored as the number 90 (90 or older); derived and registry ages 90-120 capped at 90; assertion that no age exceeds 90. The categorical helper is kept, unused (updated 2026-12-10).
 - [ ] **AGE-06**: Before/after table of age at diagnosis (max, n >89, n missing), `<11` suppressed.
 
 ### DX - Cohort rules (Phase 219)
@@ -52,7 +52,7 @@ Rule: never delete AM entries; append and date every change.
 
 ## Open Decisions (recorded, NOT decided; team owns each)
 
-- **D-AGE-1** (Phase 218): DOB is masked on age at report creation; `AGE_AT_DIAGNOSIS` on age at diagnosis. A patient diagnosed at 60, now 92, has a masked DOB but a valid TR age at diagnosis. Options: (a) use valid TR `AGE_AT_DIAGNOSIS` when present, ">89" only when it is 200 or no valid age exists; (b) ">89" for everyone with a masked DOB. Report patients affected by the difference. Build (a) behind a config switch with (b) available.
+- ~~**D-AGE-1**~~ **CLOSED 2026-12-10 (analyst decision)** (Phase 218): age comes from `DEMOGRAPHIC.BIRTH_DATE` only; a masked birth date is stored as the number 90 (90 or older); registry age 200 is read as 90 and 999 as missing; derived or registry ages 90-120 capped at 90; no categorical conversion now. The a/b switch `AGE_MASK_OPTION` is removed. 207 cohort patients carry 90. See `218-01-SUMMARY.md`.
 - **D-AGE-2 / DX-06** (Phases 218, 219; PROPOSED RULE, pending team confirmation, added 2026-12-10): registry age at diagnosis equals the DEMOGRAPHIC-derived age in 1,073 of 1,092 comparable records; 10 of the 12 differences above 5 years have a registry birth year more than one year from the DEMOGRAPHIC birth year (7 TUMOR_REGISTRY1, 3 TUMOR_REGISTRY2; 11 of 12 are HL records). Proposed: flag `tr_demo_dob_conflict` and, for flagged patients, use the first HL diagnosis-code date instead of a registry date (config `HL_DX_DOB_CONFLICT_SWITCH`, default on; patient stays in the cohort). Also proposed: a negative registry age, or one above 120 other than 200 and 999, is missing. R/218 reports conflict counts by table; R/219 reports how many confirmed dates change.
 - **KP-1** AM-R04 vs AM-R02 path 3 vs code (Phase 216): exclusion says "Remove all of these" (543); inclusion path 3 keeps those with brentuximab (76); the 2026-11-12 team decision in code is that `immune_flag` marks and does not filter. State what the cohort code does now and counts under each reading.
 - **KP-2** AM-R02 partly blocked (Phase 216): 29 new chemo combination codes await SC (AC emailed 12/1, follow-up 12/8). Audit against the current combos file; mark the 29 `Blocked`.
@@ -65,7 +65,7 @@ Rule: never delete AM entries; append and date every change.
 ## Out of Scope
 - AC's items: master ID list; counts for 4.4 and 4.5.
 - Filling in treatments for the 29 new chemo combination codes (SC); AM-R02 re-audit follows in a later phase.
-- Deciding the 129-patient fate, the AM-R04 conflict, or D-AGE-1. This milestone produces counts only.
+- Deciding the 129-patient fate or the AM-R04 conflict. This milestone produces counts only. (D-AGE-1 was decided by the analyst on 2026-12-10.)
 - Implementing AM "Unresolved" items surfaced by Phase 216 (e.g. brentuximab/nivolumab relabel); logged in `gg_tasks` for the next milestone.
 - Pushing to remote; any HiPerGator access from the local machine.
 

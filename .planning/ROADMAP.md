@@ -1312,7 +1312,7 @@ Plans:
 **Requirements**: CHAIN-01, HAND-01, HAND-02, HAND-03, HAND-04
 **Success Criteria**:
   1. Backup precedes rerun; R/88 baseline failures unchanged, no new failures (HiPerGator: PENDING)
-  2. `gantt_episodes_180` carries tr_hl_dx, tr_nhl_dx, confirmed HL date, age category
+  2. `gantt_episodes_180` carries tr_hl_dx, tr_nhl_dx, confirmed HL date, age (numeric, 90 for a masked birth date; D-AGE-1 closed 2026-12-10)
   3. Diagnosis-rule-without-TR flag present; ever_abvd, ever_avd, ever_brentuximab, tr_nhl_dx together
   4. Cover note for AC with counts
 **Plans**: TBD (not yet planned)

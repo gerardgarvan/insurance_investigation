@@ -473,15 +473,11 @@ if (!is.null(birth_dates)) {
   episodes_export <- episodes_export %>%
     left_join(birth_dates, by = c("patient_id" = "ID")) %>%
     mutate(
-      age_at_episode = as.integer(floor(
-        as.numeric(difftime(episode_start, BIRTH_DATE, units = "days")) / 365.25
-      ))
+      age_at_episode = as.integer(floor(age_from_dob(BIRTH_DATE, episode_start, fractional = TRUE)))
     ) %>%
     select(-BIRTH_DATE)
 
-  # Override age to 90 for patients with masked (1900) birth dates
-  episodes_export <- episodes_export %>%
-    mutate(age_at_episode = ifelse(patient_id %in% masked_ids, 90L, age_at_episode))
+  # Phase 218: age_from_dob() returns 90 for a masked (1900) birth date, so no separate override.
 
   n_with_age <- sum(!is.na(episodes_export$age_at_episode))
   message(glue("  Phase 115: {n_with_age}/{nrow(episodes_export)} episodes with age_at_episode"))
@@ -563,12 +559,9 @@ if (file.exists(VALIDATED_DEATHS_RDS)) {
       death_episodes <- death_episodes %>%
         left_join(birth_dates, by = c("patient_id" = "ID")) %>%
         mutate(
-          age_at_episode = as.integer(floor(
-            as.numeric(difftime(episode_start, BIRTH_DATE, units = "days")) / 365.25
-          ))
+          age_at_episode = as.integer(floor(age_from_dob(BIRTH_DATE, episode_start, fractional = TRUE)))
         ) %>%
-        select(-BIRTH_DATE) %>%
-        mutate(age_at_episode = ifelse(patient_id %in% masked_ids, 90L, age_at_episode))
+        select(-BIRTH_DATE)
     } else {
       death_episodes <- death_episodes %>%
         mutate(age_at_episode = NA_integer_)
@@ -705,12 +698,9 @@ if (file.exists(COHORT_RDS)) {
       hl_dx_episodes <- hl_dx_episodes %>%
         left_join(birth_dates, by = c("patient_id" = "ID")) %>%
         mutate(
-          age_at_episode = as.integer(floor(
-            as.numeric(difftime(episode_start, BIRTH_DATE, units = "days")) / 365.25
-          ))
+          age_at_episode = as.integer(floor(age_from_dob(BIRTH_DATE, episode_start, fractional = TRUE)))
         ) %>%
-        select(-BIRTH_DATE) %>%
-        mutate(age_at_episode = ifelse(patient_id %in% masked_ids, 90L, age_at_episode))
+        select(-BIRTH_DATE)
     } else {
       hl_dx_episodes <- hl_dx_episodes %>%
         mutate(age_at_episode = NA_integer_)

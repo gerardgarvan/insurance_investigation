@@ -13,64 +13,107 @@ test_that("masked and year-only DOB never become a Date", {
   expect_equal(d[4:5], as.Date(c("1950-03-15", "1950-03-15")))
 })
 
-test_that("AGE_AT_DIAGNOSIS 200 is >89 and 999 is missing, never numeric", {
-  r <- age_clean_tr_age(c(45, 200, 999, NA, -3, 95))
-  expect_equal(r$tr_age_over89,  c(FALSE, TRUE, FALSE, FALSE, FALSE, TRUE))
-  expect_equal(r$tr_age_missing, c(FALSE, FALSE, TRUE, TRUE, TRUE, FALSE))
-  expect_equal(r$tr_age_num, c(45, NA, NA, NA, NA, NA))
+test_that("registry age: 200 is 90, 999 is missing, 90-120 capped at 90", {
+  r <- age_clean_tr_age(c(45, 200, 999, NA, -3, 95, 90, 89, 120, 121))
+  expect_equal(r$tr_age_num, c(45, 90, NA, NA, NA, 90, 90, 89, 90, NA))
+  expect_equal(r$tr_age_over89,  c(FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE))
+  expect_equal(r$tr_age_missing, c(FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE))
 })
 
-test_that("age_category: levels, >89 never numeric, unknown", {
-  f <- age_category(c(5, 20, 50, 70, NA, NA), c(FALSE, FALSE, FALSE, FALSE, TRUE, FALSE))
-  expect_equal(as.character(f), c("0-17", "18-39", "40-64", "65-89", ">89", "Unknown"))
+test_that("age_category (kept, unused): levels, 90 is >89, ages above 90 refused", {
+  f <- age_category(c(5, 20, 50, 70, NA, NA, 90), c(FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE))
+  expect_equal(as.character(f), c("0-17", "18-39", "40-64", "65-89", ">89", "Unknown", ">89"))
   expect_equal(levels(f), AGE_CAT_LEVELS)
-  expect_error(age_category(95), "above 89")
+  expect_error(age_category(95), "above 90")
 })
 
-test_that("assertion fires on numeric age above 89", {
-  expect_error(age_assert_no_numeric_over89(c(40, 91)), "exceed 89")
-  expect_true(age_assert_no_numeric_over89(c(40, 89, NA)))
+test_that("assertion: no age exceeds 90", {
+  expect_error(age_assert_max_90(c(40, 91)), "exceed 90")
+  expect_true(age_assert_max_90(c(40, 89, 90, NA)))
+  expect_false(exists("age_assert_no_numeric_over89"))
 })
 
-dob  <- c("1960-06-15", "01JAN1900", "01JAN1900", "1900", "01JAN1900")
-dxd  <- as.Date(c("2020-06-14", "2015-01-01", "2015-01-01", "2015-01-01", "2015-01-01"))
-tr   <- c(NA, 60, 200, 999, NA)
-
-test_that("option a: unmasked uses DOB; masked uses valid TR age, 200 -> >89, else >89", {
-  r <- age_derive_dx(dob, dxd, tr, option = "a")
-  expect_equal(r$age_at_dx, c(59L, 60L, NA, NA, NA))        # 59: birthday not yet reached
-  expect_equal(as.character(r$age_cat), c("40-64", "40-64", ">89", ">89", ">89"))
-  expect_equal(r$age_source, c("dob", "tr_age", "tr_200", "masked_dob_no_valid_tr_age", "masked_dob_no_valid_tr_age"))
-  expect_equal(r$dob_masked, c(FALSE, TRUE, TRUE, TRUE, TRUE))
-  expect_false(any(r$age_at_dx > 89, na.rm = TRUE))
+test_that("age_from_dob: masked -> 90; unmasked completed years; 90-120 capped at 90; >120, negative -> NA", {
+  dob <- c("1960-06-15", "01JAN1900", "1900", "1900-01-01", "1920-01-01", "1850-01-01", "2020-01-01", NA, "junk", "1950")
+  dx  <- as.Date("2020-06-14")
+  a <- age_from_dob(dob, dx)
+  expect_equal(a, c(59, 90, 90, 90, 90, NA, 0, NA, NA, NA))   # 59: birthday not reached; year-only DOB is unusable
+  expect_false(any(a > 90, na.rm = TRUE))
 })
 
-test_that("option b: every masked DOB is >89", {
-  r <- age_derive_dx(dob, dxd, tr, option = "b")
-  expect_equal(as.character(r$age_cat), c("40-64", ">89", ">89", ">89", ">89"))
-  expect_true(all(is.na(r$age_at_dx[2:5])))
+test_that("age_from_dob: masked needs a reference date; recycling; Date input", {
+  expect_equal(age_from_dob(as.Date(c("1900-01-01", "1960-01-01")), as.Date(c("2015-01-01", NA))), c(90, NA))
+  expect_equal(age_from_dob(c("01JAN1900", "01JAN1900"), as.Date("2015-01-01")), c(90, 90))
+  expect_equal(age_from_dob(as.Date("1960-06-15"), as.Date("2020-06-15")), 60)
 })
 
-test_that("age_option_diff counts patients whose category differs between a and b", {
-  d <- age_option_diff(dob, dxd, tr)
-  expect_equal(d$n_patients, 5L); expect_equal(d$n_masked, 4L); expect_equal(d$n_differ, 1L)
+test_that("age_from_dob: derived age at exactly 90 and 91 is 90; 89 stays 89", {
+  expect_equal(age_from_dob(as.Date(c("1930-01-01", "1929-01-01", "1931-01-02")), as.Date("2020-01-01")), c(90, 90, 88))
+  expect_equal(age_from_dob(as.Date("1930-01-02"), as.Date("2020-01-01")), 89)
 })
 
-test_that("masked 1900 DOB never yields a 114-year numeric age; no-TR input works", {
-  r <- age_derive_dx(rep("01JAN1900", 3), as.Date(rep("2014-05-05", 3)), option = "a")
-  expect_true(all(is.na(r$age_at_dx)))
-  expect_true(all(r$age_cat == ">89"))
+test_that("age_from_dob fractional: days / 365.25, masked 90, capped at 90 (floor reproduces the old gantt value)", {
+  d <- as.Date("1960-06-15"); x <- as.Date("2020-06-14")
+  expect_equal(age_from_dob(d, x, fractional = TRUE), as.numeric(x - d) / 365.25)
+  expect_equal(floor(age_from_dob(d, x, fractional = TRUE)),
+               floor(as.numeric(difftime(x, d, units = "days")) / 365.25))
+  expect_equal(age_from_dob(c(as.Date("1900-01-01"), as.Date("1910-01-01")), x, fractional = TRUE), c(90, 90))
 })
 
-test_that("unmasked DOB with calculated age > 89 stays categorical", {
-  r <- age_derive_dx("1920-01-01", as.Date("2015-01-01"))
-  expect_true(is.na(r$age_at_dx)); expect_equal(as.character(r$age_cat), ">89")
+test_that("masked 1900 DOB never yields a 114-year numeric age", {
+  expect_equal(age_from_dob(rep("01JAN1900", 3), as.Date(rep("2014-05-05", 3))), c(90, 90, 90))
 })
 
-test_that("summary row suppresses 1-10", {
-  s <- age_summary_row("after", c(rep(40, 20), NA, NA, NA), c(rep(FALSE, 20), TRUE, FALSE, FALSE))
-  expect_equal(s$n_over_89, "<11"); expect_equal(s$n_missing, "<11"); expect_equal(s$max_numeric_age, 40)
+test_that("summary row: 90 counted, 1-10 suppressed", {
+  s <- age_summary_row("after", c(rep(40, 20), rep(90, 5), NA, NA, NA))
+  expect_equal(s$n_age_gt_89, "<11"); expect_equal(s$n_age_equal_90, "<11"); expect_equal(s$n_missing, "<11")
+  expect_equal(s$max_age, 90)
   expect_equal(age_fmt_n(c(0, 11, 1234)), c("0", "11", "1,234"))
+})
+
+test_that("no other age function or option switch remains", {
+  expect_false(exists("age_derive_dx")); expect_false(exists("age_option_diff"))
+})
+
+# ---- registry age vs DEMOGRAPHIC-derived age (consistency check) ----
+test_that("registry vs demographic bands", {
+  id  <- letters[1:12]
+  tab <- rep("TUMOR_REGISTRY1", 12)
+  reg <- c(60, 61, 63, 70, 200, 999, -3, 130, 55, NA, 60, 95)
+  dx  <- as.Date(rep("2020-06-14", 12))
+  dem_id  <- letters[1:12]
+  dem_dob <- c("1960-06-15", "1960-06-15", "1960-06-15", "1960-06-15", "1960-06-15", "1960-06-15", "1960-06-15",
+               "1960-06-15", "01JAN1900", "1960-06-15", NA, "1925-01-01")
+  r <- age_registry_vs_demog(id, tab, reg, dx, dem_id, dem_dob)
+  # a: DOB 1960-06-15 at 2020-06-14 is 59, registry 60 -> differs by 1 (not same)
+  expect_equal(as.character(r$band), c("differs by 1 year", "differs by 2-5 years", "differs by 2-5 years",
+    "differs by more than 5 years", "registry age 200 or 999", "registry age 200 or 999",
+    "registry age negative or implausible", "registry age negative or implausible",
+    "demographic date masked, valid registry age", "missing", "missing", "same"))
+  expect_equal(levels(r$band), AGE_CMP_BANDS)
+})
+
+test_that("registry vs demographic: unknown ID and missing dx date are missing; first demographic row used", {
+  r <- age_registry_vs_demog(c("x", "a", "a"), rep("TUMOR_REGISTRY2", 3), c(59, 59, 59),
+                             as.Date(c("2020-06-14", NA, "2020-06-14")), c("a", "a"), c("1960-06-15", "1900"))
+  expect_equal(as.character(r$band), c("missing", "missing", "same"))
+})
+
+test_that("registry vs demographic counts: totals, <11 and complementary suppression", {
+  n <- 40
+  rec <- data.frame(ID = as.character(seq_len(n)), table = "TUMOR_REGISTRY1",
+                    band = factor(c(rep("same", 30), rep("differs by 1 year", 5), rep("differs by 2-5 years", 3),
+                                    rep("differs by more than 5 years", 2)), levels = AGE_CMP_BANDS))
+  k <- age_registry_vs_demog_counts(rec); t1 <- k[k$table == "TUMOR_REGISTRY1", ]
+  expect_equal(t1$records[t1$band == "comparable total"], 40)
+  expect_equal(t1$records_display[t1$band == "comparable total"], "40")
+  expect_equal(t1$records_display[t1$band == "differs by 1 year"], "<11")
+  expect_equal(t1$records_display[t1$band == "same"], "30")        # more than one cell suppressed: no extra
+  expect_equal(k$records[k$table == "ALL" & k$band == "same"], 30)
+  expect_equal(nrow(k[k$table == "TUMOR_REGISTRY3", ]), length(AGE_CMP_BANDS) + 1L)
+  # exactly one suppressed cell: the smallest displayed other cell is also suppressed
+  expect_equal(age_suppress_block(c(30, 15, 5, 40)), c("30", "suppressed", "<11", "40"))
+  expect_equal(age_suppress_block(c(30, 15, 20, 40)), c("30", "15", "20", "40"))
 })
 
 # ---- TR2/TR3 BDATE: birth year stored as a spreadsheet day count (fix 2026-12-09) ----

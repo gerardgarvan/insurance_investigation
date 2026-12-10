@@ -134,7 +134,8 @@ message(glue("  Episodes with regimen labels: {nrow(eligible_episodes)} from {n_
 # Step 3b: Join demographics and filter to adults 21+ (per D-02)
 eligible_episodes <- eligible_episodes %>%
   left_join(demographics, by = c("patient_id" = "ID")) %>%
-  mutate(age_at_treatment = as.numeric(difftime(episode_start, BIRTH_DATE, units = "days")) / 365.25) %>%
+  # Phase 218: masked birth date -> 90; derived ages of 90-120 capped at 90 (fractional years, as before).
+  mutate(age_at_treatment = age_from_dob(BIRTH_DATE, episode_start, fractional = TRUE)) %>%
   filter(age_at_treatment >= 21)
 
 message(glue("  Adults 21+ at treatment: {nrow(eligible_episodes)} episodes from {n_distinct(eligible_episodes$patient_id)} patients"))

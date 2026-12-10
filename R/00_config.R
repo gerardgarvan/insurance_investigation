@@ -4749,14 +4749,11 @@ BEAM_SCT_WINDOW_DAYS <- 30L
 BV_CONSOLIDATION_SCT_WINDOW_DAYS <- 90L
 
 # ------------------------------------------------------------------------------
-# Phase 218 (AGE-01..06): >89 age masking. D-AGE-1 is a TEAM DECISION, still open.
-#   "a" = masked-DOB patients use a valid TR AGE_AT_DIAGNOSIS when present; ">89" only when
-#         the TR age is 200 or no valid age exists (default pending the decision).
-#   "b" = every patient with a masked DOB is ">89".
-# Override with env var R218_AGE_MASK_OPTION. Helpers: R/utils/utils_age_masking.R.
+# Phase 218 (AGE-01..06): age rule, D-AGE-1 CLOSED 2026-12-10 (analyst decision). Age comes from
+#   DEMOGRAPHIC.BIRTH_DATE only; a masked birth date is stored as the number 90 (90 or older); any derived
+#   or registry age from 90 to 120 is capped at 90; registry 200 = 90, 999 = missing. The former
+#   AGE_MASK_OPTION a/b switch is removed. Helper: age_from_dob() in R/utils/utils_age_masking.R.
 # ------------------------------------------------------------------------------
-AGE_MASK_OPTION <- tolower(Sys.getenv("R218_AGE_MASK_OPTION", "a"))
-stopifnot(AGE_MASK_OPTION %in% c("a", "b"))
 
 # ------------------------------------------------------------------------------
 # Phase 219 (DX-01, DX-02): confirmed HL diagnosis date and the EMM NHL decision

@@ -383,7 +383,7 @@ death_only_investigation <- death_only_with_hl %>%
   left_join(encounter_counts, by = "ID") %>%
   left_join(diagnosis_counts, by = "ID") %>%
   mutate(
-    age_at_death = as.numeric(difftime(DEATH_DATE, BIRTH_DATE, units = "days")) / 365.25,
+    age_at_death = age_from_dob(BIRTH_DATE, DEATH_DATE, fractional = TRUE),   # Phase 218: masked -> 90, 90-120 capped at 90
     died_before_first_hl_dx = if_else(!is.na(first_hl_dx_date) & DEATH_DATE < first_hl_dx_date, TRUE, FALSE),
     total_encounters = if_else(is.na(total_encounters), 0L, total_encounters),
     total_diagnoses = if_else(is.na(total_diagnoses), 0L, total_diagnoses),

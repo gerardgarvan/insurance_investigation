@@ -271,7 +271,7 @@ am_rule_matrix_static <- function() {
       "DEMOGRAPHIC BIRTH_DATE = 01JAN1900 if age >89 at report creation (n=215)",
       "Pending HiPerGator",
       "R/142_gantt_180_export.R", "202-205, 354 (1900 birth year -> age 90)",
-      "Code treats a 1900 birth year as age 90 (a number). Count of masked BIRTH_DATE reproduced by the script. Brief Phase C replaces this.",
+      "Code treats a 1900 birth year as age 90 (a number). Count of masked BIRTH_DATE reproduced by the script. Phase 218 (D-AGE-1 closed 2026-12-10): age_from_dob() stores 90 (90 or older) for a masked birth date; ages 90-120 are capped at 90.",
       "215",
       "Phase 218 (AGE-01..06).", "GG")
   )

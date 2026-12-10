@@ -425,7 +425,7 @@ if (!file.exists(EPISODES_RDS)) {
   episodes_with_age <- episodes %>%
     left_join(demo_raw, by = c("patient_id" = "ID")) %>%
     mutate(
-      age_at_episode = floor(as.numeric(interval(BIRTH_DATE, episode_start) / years(1)))
+      age_at_episode = age_from_dob(BIRTH_DATE, episode_start)   # Phase 218: masked -> 90, 90-120 capped at 90
     ) %>%
     filter(!is.na(age_at_episode), age_at_episode >= 21)
 
