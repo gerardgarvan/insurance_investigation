@@ -1315,6 +1315,7 @@ Plans:
   2. `gantt_episodes_180` carries tr_hl_dx, tr_nhl_dx, confirmed HL date, age (numeric, 90 for a masked birth date; D-AGE-1 closed 2026-12-10)
   3. Diagnosis-rule-without-TR flag present; ever_abvd, ever_avd, ever_brentuximab, tr_nhl_dx together
   4. Cover note for AC with counts
+  5. Rerun includes the NHL Final.Decision (decision 2026-12-10): those patients leave `gantt_episodes_180`, `confirmed_hl_cohort.rds` and every cohort-based output (see `220-NHL-DECISION-STEP.md`)
 **Plans**: TBD (not yet planned)
 
 ### Phase 221: AM Write-back and Registration (brief Phase F)

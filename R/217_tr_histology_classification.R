@@ -194,6 +194,10 @@ dec_per_pat <- emm |> group_by(ID) |> summarise(k = n_distinct(dec), .groups = "
 both_decision <- full_join(by_row, by_pat, by = "dec") |>
   arrange(dec) |>
   transmute(Final.Decision = dec, rows = am_fmt_n(n_rows), patients = am_fmt_n(n_patient_decision_pairs))
+# Decision 2026-12-10 (analyst): Final.Decision NHL = counted as NHL (tr_hl_dx FALSE, tr_nhl_dx TRUE);
+# the cohort rule then excludes the patient. Read from the file; no IDs in code.
+decisions_217 <- hl_dx_decisions_from_emm(emm)
+flags_dec <- apply_nhl_decision_to_flags(flags_after, decisions_217)
 ids_both_before <- flags_before$ID[flags_before$tr_hl_dx & flags_before$tr_nhl_dx]
 message(glue("[R217] EMM rows: {am_fmt_n(nrow(emm))}; distinct IDs: {am_fmt_n(n_distinct(emm$ID))}; ",
              "IDs with >1 distinct Final.Decision: {am_fmt_n(sum(dec_per_pat$k > 1))}; ",
@@ -246,6 +250,20 @@ crosstab_out <- cross |>
   transmute(`TR HL`, `TR NHL`, before = am_fmt_n(n_before),
             after = disclose_after_counts(n_before, n_after),
             after_with_range_proposals = disclose_after_counts(n_before, n_after_with_range_proposals))
+# before / after the NHL decision (lists = category_new in both): masked so the moved count is not derivable.
+# The decision 'before' is the crosstab_before_after 'after' column; where that was masked, the decision
+# 'before' is masked too (otherwise it would unmask it).
+dec_tabs <- hl_dx_nhl_decision_tables(flags_after, flags_dec, nrow(flags_after), nrow(flags_after))
+dec_cross <- dec_tabs$crosstab
+prev_masked <- crosstab_out$after[match(paste(dec_cross$`TR HL`, dec_cross$`TR NHL`),
+                                        paste(crosstab_out$`TR HL`, crosstab_out$`TR NHL`))] %in% "suppressed (change <11)"
+dec_cross$before[prev_masked] <- "suppressed (change <11)"
+dec_cross$after[prev_masked]  <- "suppressed (change <11)"
+crosstab_decision <- dplyr::rename(dec_cross, `before NHL decision` = before, `after NHL decision` = after)
+message(glue("[R217] Final.Decision NHL patients moved from HL to NHL only: {dec_tabs$moved_display}"))
+for (i in seq_len(nrow(crosstab_decision)))
+  message(glue("  decision HL={crosstab_decision[[1]][i]} NHL={crosstab_decision[[2]][i]}: ",
+               "before {crosstab_decision[[3]][i]}; after {crosstab_decision[[4]][i]}"))
 cell_lab <- function(f) paste0("HL=", tf(f$tr_hl_dx), " NHL=", tf(f$tr_nhl_dx))
 tr_move <- inner_join(flags_before |> transmute(ID, b = cell_lab(flags_before)),
                       flags_after  |> transmute(ID, a = cell_lab(flags_after)), by = "ID")
@@ -264,7 +282,7 @@ key <- bind_rows(
                            ".planning/schemas/217_tr_histology_schema_20261209.md",
                            "Counts 1-10 shown as <11; no patient-level values in this workbook",
                            "unchanged: ICD_CODES$hl_histology / nhl_histology keep category_old; only TR flags use category_new",
-                           paste0("Read from ", EMM_SHEET, "$", EMM_DECISION, "; counted only; never overridden"),
+                           paste0("Read from ", EMM_SHEET, "$", EMM_DECISION, "; never overridden. Final.Decision NHL = counted as NHL (decision 2026-12-10): sheet crosstab_nhl_decision shows the HL x NHL crosstab before and after"),
                            "reference/tr_histology_categories.csv (category_old, category_new)",
                            if (length(proposed)) paste(proposed, collapse = ", ") else "none",
                            paste("'after' = reference category_new (adds 9657). 'after_with_range_proposals' adds Hodgkin-range codes",
@@ -274,14 +292,14 @@ key <- bind_rows(
   tibble::tibble(item = paste0("input_", names(pins)),
                  value = vapply(pins, function(p) paste0(p$path, " | pinned=", p$pinned), character(1))),
   tibble::tibble(item = "sheets",
-                 value = "KEY, crosstab_before_after, transitions, code_level, hodgkin_range, neither_mapped_dx, neither_code_shapes, both_final_decision"))
+                 value = "KEY, crosstab_before_after, crosstab_nhl_decision, transitions, code_level, hodgkin_range, neither_mapped_dx, neither_code_shapes, both_final_decision"))
 code_out <- code_level |>
   select(hist4, sitetype_description, icdo3_term_215, category_old, category_new, changed,
          in_hodgkin_range, review_flag, n_patients = n_patients_display, n_rows = n_rows_display)
 range_out <- range_tbl |>
   mutate(proposed_HL_addition = hist4 %in% proposed, n_patients = am_fmt_n(n_patients)) |>
   select(hist4, in_sitetype, sitetype_desc4, category_in_ref, proposed_HL_addition, n_patients)
-sheets <- list(KEY = key, crosstab_before_after = crosstab_out, transitions = transitions,
+sheets <- list(KEY = key, crosstab_before_after = crosstab_out, crosstab_nhl_decision = crosstab_decision, transitions = transitions,
                code_level = code_out, hodgkin_range = range_out,
                neither_mapped_dx = nei_freq, neither_code_shapes = nei_shapes,
                both_final_decision = both_decision)

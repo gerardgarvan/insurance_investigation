@@ -121,24 +121,100 @@ test_that("change by site: small cells <11, ALL total still prints", {
   expect_false(any(grepl("^[1-9]$|^10$", out$n_display)))
 })
 
-test_that("NHL switch: include keeps (default), exclude removes only NHL-decision patients", {
-  coh <- c("p_both", "p_first", "p_nhl", "p_other")
-  inc <- apply_nhl_decision_switch(coh, dec, "include")
-  exc <- apply_nhl_decision_switch(coh, dec, "exclude")
-  expect_setequal(inc$ids, coh); expect_length(inc$excluded, 0L)
-  expect_setequal(exc$ids, c("p_both", "p_first", "p_other")); expect_equal(exc$excluded, "p_nhl")
-  expect_setequal(apply_nhl_decision_switch(coh, NULL, "exclude")$ids, coh)
+# ---- NHL decision (analyst, 2026-12-10): Final.Decision NHL = counted as NHL, excluded -------------------
+# One fixture patient per Final.Decision value, all HL + NHL in the registry (the EMM population).
+emm_fx <- data.frame(ID = c("d_both", "d_first", "d_nhl", "d_blank"),
+                     Final.Decision = c("Both", "Include, but don't use TR diagnosis date", "NHL", NA),
+                     stringsAsFactors = FALSE)
+dec_fx <- hl_dx_decisions_from_emm(emm_fx)
+flags_fx <- dplyr::tibble(ID = c("d_both", "d_first", "d_nhl", "d_blank", "hl_only", "not_in_tr"),
+                          tr_hl_dx  = c(TRUE, TRUE, TRUE, TRUE, TRUE, NA),
+                          tr_nhl_dx = c(TRUE, TRUE, TRUE, TRUE, FALSE, NA))
+
+test_that("NHL decision: Final.Decision NHL -> tr_hl_dx FALSE, tr_nhl_dx TRUE; Both, first-code, blank, others unchanged", {
+  out <- apply_nhl_decision_to_flags(flags_fx, dec_fx)
+  g <- function(id, col) out[[col]][out$ID == id]
+  expect_false(g("d_nhl", "tr_hl_dx")); expect_true(g("d_nhl", "tr_nhl_dx"))
+  for (id in c("d_both", "d_first", "d_blank")) { expect_true(g(id, "tr_hl_dx")); expect_true(g(id, "tr_nhl_dx")) }
+  expect_true(g("hl_only", "tr_hl_dx")); expect_false(g("hl_only", "tr_nhl_dx"))
+  expect_true(is.na(g("not_in_tr", "tr_hl_dx"))); expect_true(is.na(g("not_in_tr", "tr_nhl_dx")))
+  expect_equal(attr(out, "nhl_decision_moved_ids"), "d_nhl")
+  expect_identical(apply_nhl_decision_to_flags(flags_fx, NULL)$tr_hl_dx, flags_fx$tr_hl_dx)   # no decisions: unchanged
 })
 
-test_that("DX-03: TR HL patient excluded -> stop, unless removed by the NHL switch", {
-  tr_hl <- c("a", "b", "c", "outside")
+test_that("NHL decision: patient id column patient_id (gantt flags) and attributes are kept", {
+  f <- dplyr::rename(flags_fx, patient_id = ID)
+  attr(f, "tr_hl_ids_all") <- c("d_nhl", "hl_only")
+  out <- apply_nhl_decision_to_flags(f, dec_fx, id_col = "patient_id")
+  expect_false(out$tr_hl_dx[out$patient_id == "d_nhl"])
+  expect_equal(attr(out, "tr_hl_ids_all"), c("d_nhl", "hl_only"))
+})
+
+test_that("NHL decision through the cohort rule: NHL-decision patient is excluded even with 2 HL encounters; Both and first-code stay", {
+  fl <- apply_nhl_decision_to_flags(flags_fx, dec_fx)
+  ids_dx2 <- c("d_both", "d_first", "d_nhl", "d_blank", "hl_only")      # rule A for all
+  demog <- c(ids_dx2, "not_in_tr")
+  pre <- apply_cohort_rule_v315(ids_dx2, flags_fx$ID[flags_fx$tr_hl_dx %in% TRUE], flags_fx$ID[flags_fx$tr_nhl_dx %in% TRUE], character(0), demog)
+  aft <- apply_cohort_rule_v315(ids_dx2, fl$ID[fl$tr_hl_dx %in% TRUE], fl$ID[fl$tr_nhl_dx %in% TRUE], character(0), demog)
+  expect_true("d_nhl" %in% pre$new)                 # before the decision: in the cohort (the earlier cohort)
+  expect_false("d_nhl" %in% aft$new)                # after: excluded by the existing NHL-only rule
+  expect_setequal(setdiff(pre$new, aft$new), "d_nhl")
+  expect_true(all(c("d_both", "d_first", "d_blank", "hl_only") %in% aft$new))
+})
+
+test_that("NHL decision dates: Both uses the registry HL date; first-code uses the first HL diagnosis-code date", {
+  expect_equal(g("p_both", "date_new"), d("2016-03-01"))
+  expect_equal(g("p_first", "date_new"), d("2016-04-01"))
+  expect_equal(res$hl_dx_date_path[res$ID == "p_first"], "emm_first_code")
+})
+
+test_that("hl_dx_load_decisions reads the file at its path; missing file and wrong sheet stop", {
+  skip_if_not_installed("writexl"); skip_if_not_installed("openxlsx")
+  f <- tempfile(fileext = ".xlsx")
+  writexl::write_xlsx(setNames(list(emm_fx), HLDX_EMM_SHEET), f)
+  ld <- hl_dx_load_decisions(f)
+  expect_equal(ld$decision_class[ld$ID == "d_nhl"], "nhl")
+  expect_equal(hl_dx_nhl_decision_ids(ld), "d_nhl")
+  expect_error(hl_dx_load_decisions(file.path(tempdir(), "no_such_file.xlsx")), "missing")
+  g2 <- tempfile(fileext = ".xlsx"); writexl::write_xlsx(list(other = emm_fx), g2)
+  expect_error(hl_dx_load_decisions(g2), "sheet not found")
+})
+
+test_that("DX-03: only a Final.Decision NHL patient may be missing from the cohort; an NHL-decision patient in the cohort stops", {
+  tr_hl <- c("a", "b", "c", "outside")      # TR HL before the decision
   demog <- c("a", "b", "c", "z")
   ok <- assert_tr_hl_not_excluded(c("a", "b", "c", "z"), tr_hl, demog)
   expect_equal(ok$n_tr_hl_in_demog, 3L)
-  expect_error(assert_tr_hl_not_excluded(c("a", "b"), tr_hl, demog), "DX-03 violated: 1")
-  sw <- assert_tr_hl_not_excluded(c("a", "b"), tr_hl, demog, switch_excluded = "c")
-  expect_equal(sw$n_excluded_by_switch, 1L)
+  expect_error(assert_tr_hl_not_excluded(c("a", "b"), tr_hl, demog), "DX-03 violated: 1")           # c missing, no decision
+  expect_error(assert_tr_hl_not_excluded(c("a", "b"), tr_hl, demog, nhl_decision_ids = "a"), "DX-03 violated: 1")  # other patient missing
+  sw <- assert_tr_hl_not_excluded(c("a", "b"), tr_hl, demog, nhl_decision_ids = "c")
+  expect_equal(sw$n_excluded_by_decision, 1L)
+  expect_error(assert_tr_hl_not_excluded(c("a", "b", "c"), tr_hl, demog, nhl_decision_ids = "c"), "Final.Decision NHL are in the cohort")
   expect_silent(assert_tr_hl_not_excluded(c("a", "b", "c"), tr_hl, demog))
+})
+
+test_that("before/after tables: small change masked so the moved count cannot be derived", {
+  mk <- function(n_both, n_hl) dplyr::tibble(ID = paste0("x", seq_len(n_both + n_hl + 40)),
+    tr_hl_dx = c(rep(TRUE, n_both), rep(TRUE, n_hl), rep(FALSE, 40)),
+    tr_nhl_dx = c(rep(TRUE, n_both), rep(FALSE, n_hl), rep(TRUE, 40)))
+  fb <- mk(30, 100)
+  dec <- dplyr::tibble(ID = fb$ID[1:4], decision_class = "nhl")               # 4 patients move
+  fa <- apply_nhl_decision_to_flags(fb, dec)
+  tb <- hl_dx_nhl_decision_tables(fb, fa, 130, 126)
+  cx <- tb$crosstab
+  cell <- function(h, n) cx[cx$`TR HL` == h & cx$`TR NHL` == n, ]
+  expect_equal(cell("TRUE", "TRUE")$before, "30")
+  expect_equal(cell("TRUE", "TRUE")$after, "suppressed (change <11)")
+  expect_equal(cell("FALSE", "TRUE")$after, "suppressed (change <11)")
+  expect_equal(cell("TRUE", "FALSE")$after, "100")                              # unchanged cell prints
+  expect_equal(tb$moved_display, "<11")
+  expect_equal(tb$cohort$patients, c(SUPP_WORD, "126"))                         # before total hidden, after prints
+  # a move of 11 or more prints in full
+  fa2 <- apply_nhl_decision_to_flags(fb, dplyr::tibble(ID = fb$ID[1:12], decision_class = "nhl"))
+  tb2 <- hl_dx_nhl_decision_tables(fb, fa2, 130, 118)
+  expect_equal(tb2$crosstab$after[tb2$crosstab$`TR HL` == "TRUE" & tb2$crosstab$`TR NHL` == "TRUE"], "18")
+  expect_equal(tb2$moved_display, "12")
+  expect_equal(tb2$cohort$patients, c("130", "118"))
 })
 
 test_that("DX-04: chemo designation cannot admit a patient; neither-patient counts", {

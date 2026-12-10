@@ -34,7 +34,7 @@
 - New `disclose_after_counts()`: complementary disclosure in `crosstab_before_after`. Where after differs from before by 1-10 patients, the `after` display (and `after_with_range_proposals`) is masked as `suppressed (change <11)`. If only one cell would be masked, the smallest unmasked cell is masked too (cells sum to a fixed total). With the 2026-12-09 counts, HL only (710 to 712) and neither (129 to 127) are masked; both (11) and NHL only (152) show as counts (difference 0). Console crosstab lines print the masked displays.
 - Tests: `test-utils-tr-histology.R` fixture now uses the real format (3-digit `Histology`, `9650/3` text, rows per site); new tests: key built from `Histology/Behavior`, Hodgkin range 9650-9667 found, coverage assertion (fail below half, pass at half), old-format failure caught, disclosure masking. 63 expectations, 0 failures; `test 215` passes; parse OK.
 - Unchanged by this fix (2026-12-09 results confirmed correct): HL list 13 to 14 codes, NHL 34 unchanged, crosstab HL only 710 to 712, neither 129 to 127, both 11, NHL only 152. EMM `Final.Decision` has three values (`Both`; `Include, but don't use TR diagnosis date`; `NHL`), one decision per patient. Flag logic uses 4-digit TR codes, not sitetype, so these cannot move.
-- **Question for the team**: what does the `NHL` Final.Decision mean for the cohort (exclude the patient or not)? R/217 counts the decisions only and does not apply them.
+- ~~Question for the team~~ **CLOSED 2026-12-10 (analyst decision)**: Final.Decision `NHL` = counted as NHL (`tr_hl_dx` FALSE, `tr_nhl_dx` TRUE), so the patient is excluded from the HL cohort. See "Addition 2026-12-10" at the end.
 - Disclosure review of the other sheets: `transitions`, `code_level` (n_patients), `hodgkin_range`, `neither_mapped_dx`, `both_final_decision` all use `am_fmt_n` (1-10 shown as `<11`). The `transitions` 2-patient row shows `<11`; with the crosstab `after` masked, that count is no longer derivable. Not partition-masked: `neither_mapped_dx` columns (a patient can have several codes, and no column total is published). Check the printed row counts when the workbook is next reviewed.
 
 ## Assumptions (headless run), fix
@@ -66,3 +66,16 @@ Check and paste back (about 30 lines, all `[R217]` lines). After the sitetype fi
 - `category changed` / `flagged for review` counts. If a `describe_histology unavailable` message appears, the `icdo3_term_215` column is blank; nothing else is affected.
 - Outputs: `output/tr_histology_classification_<date>.xlsx` (KEY first) and `output/internal/tr_neither_mapped_dx_<date>.csv` (patient-level, internal only; do not paste).
 - After the run: `source("R/88_smoke_test_comprehensive.R", local = new.env(parent = globalenv()))` and confirm the Phase 217 check passes.
+
+## Addition 2026-12-10: NHL Final.Decision closed
+- Decision (analyst): `Final.Decision` `NHL` is counted as NHL. `Both` and `Include, but don't use TR diagnosis date` are unchanged.
+- `R/217_tr_histology_classification.R`: after the `Final.Decision` counts it builds `flags_dec = apply_nhl_decision_to_flags(flags_after, decisions)` (decisions read from the pinned EMM workbook; no IDs in code). New sheet `crosstab_nhl_decision`: the HL x NHL crosstab before and after the decision (lists = category_new in both). Complementary suppression (`hl_dx_nhl_decision_tables()`, `disclose_after_counts()`): an `after` cell that changes by 1-10 prints `suppressed (change <11)` and the moved count prints `<11`, so it cannot be derived. Where the earlier `crosstab_before_after` sheet masked a cell, the decision sheet masks it too.
+- The `crosstab_before_after` sheet (old lists vs new lists) is unchanged and is before the decision.
+- Tests: `tests/testthat/test-219-hl-dx-date.R` (one fixture patient per Final.Decision value; masking cases).
+
+### PENDING HIPERGATOR (addition)
+```r
+# module load R/4.5; R --no-save   (repo root; sync first)
+source("R/217_tr_histology_classification.R", local = new.env(parent = globalenv()))
+```
+- Paste back the `Final.Decision NHL patients moved from HL to NHL only` line and the four `decision HL=... NHL=...` lines.

@@ -29,7 +29,7 @@
 - "Old cohort" in R/219 = same membership function with `category_old` lists; no pinned cohort rds is read.
 - Chemo designation for DX-04 = gantt rows with `treatment_type == "Chemotherapy"` (pinned gantt csv).
 - Complementary suppression: the ALL row is shown `<11` when any site cell of that direction/band (or step) is masked. Site = R/169 primary_source (as R/212).
-- Not decided here: the NHL decision; whether `NHL`-decision patients should use the HL record date.
+- ~~Not decided here: the NHL decision~~ **CLOSED 2026-12-10 (analyst decision)**; see "Addition 2026-12-10 (NHL decision)" at the end. `TR_NHL_DECISION` is removed.
 
 ## PENDING HIPERGATOR
 Run the steps below and paste the listed lines into this section.
@@ -152,3 +152,29 @@ Paste back: the `cohort old ...` and `dates:` lines (expect 9,179 / `changed 402
 source("R/219_cohort_rules_report.R", local = new.env(parent = globalenv()))
 ```
 - Paste back the `dob-conflict switch` line and the three `dob-conflict TUMOR_REGISTRY...` lines (about 5 lines total), and the sheet `dob_conflict_switch` rows.
+
+## Addition 2026-12-10 (NHL decision): Final.Decision NHL = counted as NHL, excluded
+- Decision (analyst, closes the open question on `tr_both_hl_nhl_dx_EMM.xlsx`): `NHL` -> tumor registry NHL only (`tr_hl_dx` FALSE, `tr_nhl_dx` TRUE), so the existing rule (registry NHL without registry HL is excluded) removes the patient. `Both`: include, registry HL record date. `Include, but don't use TR diagnosis date`: include, first HL diagnosis-code date. Unchanged: cohort membership rules, 7-day logic, D-201-04.
+- **Override: none kept.** Exclude is the default and only behaviour. `TR_NHL_DECISION` / `R219_NHL_DECISION` and `apply_nhl_decision_switch()` are removed. An override was not needed to reproduce the earlier 9,179: R/219 builds the cohort before the decision from the same inputs (`cohort_pre`) and prints it next to the cohort after the decision.
+- Reclassification in one place: `apply_nhl_decision_to_flags()` (`R/utils/utils_hl_dx_date.R`), decisions from `hl_dx_load_decisions()` (file at `TR_BOTH_EMM_PATH`; stops if missing). Called by `build_tr_lymphoma_flags()` (`R/utils/utils_cancer.R`), so these agree: gantt flags (`R/142`), `R/47`, `R/193`, `R/212`, `R/216`; and by `R/217` and `R/219` (which build flags from codes). `attr(, "tr_hl_ids_all")` (D-06) drops the NHL-decision patients; `tr_hl_ids_all_before_decision` keeps them.
+- DX-03 now: `assert_tr_hl_not_excluded(cohort, tr_hl_before_decision, demog, nhl_decision_ids)` stops if a TR-HL patient is missing from the cohort and is not a Final.Decision NHL patient, and stops if a Final.Decision NHL patient is in the cohort. R/88 DX-03 check updated (also asserts no include/exclude switch remains).
+- R/219: console and workbook show the HL x NHL crosstab and the cohort before and after the decision with complementary suppression (`hl_dx_nhl_decision_tables()`): changed crosstab cells print `suppressed (change <11)`, the moved count prints `<11` when 1-10, the cohort-before total prints `suppressed` when the removed count is 1-10 (the cohort after the decision prints, as in `waterfall_old_new`). New sheet `nhl_decision_crosstab`; the `nhl_decision` sheet holds the class table and the cohort before/after; sheet `waterfall_nhl_exclude` removed; `waterfall_old_new` is old to after-decision. The DX-03 console line no longer prints totals that would reveal the excluded count.
+- Tests: `tests/testthat/test-219-hl-dx-date.R` (in-test fixtures for `Both`, `Include, but don't use TR diagnosis date`, `NHL`, blank; flags, cohort rule before/after, xlsx read via writexl, DX-03, masking). `test 219`, `test tr-histology`, `test cohort`: 0 failures. Parse OK on all changed files. R/88 not run locally (needs the HiPerGator environment).
+
+### Delivered files that change (Phase 220 rerun)
+- Patients with Final.Decision NHL leave `gantt_episodes_180` (csv and any xlsx copy) and `confirmed_hl_cohort.rds`, and therefore every cohort-based output that reads the cohort: the R/47 summary tables, the R/14 cohort and everything built on it (R/142 gantt export and detail, R/52, R/53, R/203, the single-source and payer analyses, workbooks and memos that count the cohort). The cohort falls by a count of 1-10.
+- Unchanged: patients with `Both` or `Include, but don't use TR diagnosis date`; their dates follow the rules above.
+- `tr_hl_dx` / `tr_nhl_dx` (R/193 flags file, gantt columns): the NHL-decision patients show FALSE / TRUE.
+
+### Assumptions (headless run, NHL decision)
+- A Final.Decision NHL patient not in the registry flags (NA) is left as NA (they are in the EMM sheet, so this should not occur).
+- R/02 still reads decisions for the `first_code` date path; no other R/02 change is needed because cohort membership is built in R/47.
+- Phase 220 plan files do not exist yet; the rerun step is recorded in `.planning/phases/220-rerun-chain-and-ac-hand-off-files/220-NHL-DECISION-STEP.md` and in ROADMAP Phase 220.
+
+### PENDING HIPERGATOR (NHL decision)
+```r
+# module load R/4.5; R --no-save   (repo root; sync first)
+source("R/219_cohort_rules_report.R", local = new.env(parent = globalenv()))
+```
+- Paste back: the `TR crosstab HL=... NHL=...` lines, the `Final.Decision NHL patients reclassified` line (before decision should equal the earlier 9,179 or print `suppressed`; after decision a number) and the `DX-03 OK` line.
+- Then (Phase 220): `source("R/88_smoke_test_comprehensive.R", local = new.env(parent = globalenv()))` and confirm the DX-03 check passes.

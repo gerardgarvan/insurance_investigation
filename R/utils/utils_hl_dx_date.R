@@ -14,6 +14,10 @@
 #
 # EMM Final.Decision (tr_both_hl_nhl_dx_EMM.xlsx, 11 patients with HL and NHL; values from the
 # 217 HiPerGator run, 2026-12-09). Held as constants; any other non-blank value stops the run.
+# Decision closed 2026-12-10 (analyst): Final.Decision "NHL" = counted as NHL: tumor registry NHL only
+# (tr_hl_dx FALSE, tr_nhl_dx TRUE), so the existing rule (registry NHL without registry HL is excluded)
+# removes the patient from the cohort. "Both": include, registry HL record date. "Include, but don't use
+# TR diagnosis date": include, first HL diagnosis-code date. See apply_nhl_decision_to_flags().
 # ==============================================================================
 
 HLDX_EMM_ID       <- "ID"
@@ -225,32 +229,96 @@ hl_dx_date_change_by_site <- function(res, site_map) {
   out[order(out$direction, out$band, out$site != "ALL", out$site), ]
 }
 
-#' Apply the NHL Final.Decision switch to a cohort ID set (DX-01).
-#' @param cohort_ids IDs of the cohort under the current rules
-#' @param decisions tibble(ID, decision_class)
-#' @param nhl_option "include" (default, current behaviour) or "exclude"
-#' @return list(ids = cohort after the switch, excluded = IDs removed by the switch)
-apply_nhl_decision_switch <- function(cohort_ids, decisions, nhl_option = c("include", "exclude")) {
-  nhl_option <- match.arg(nhl_option)
-  cohort_ids <- unique(as.character(cohort_ids))
-  nhl_ids <- if (is.null(decisions)) character(0) else
-    as.character(decisions$ID[decisions$decision_class == "nhl"])
-  excl <- if (nhl_option == "exclude") intersect(cohort_ids, nhl_ids) else character(0)
-  list(ids = setdiff(cohort_ids, excl), excluded = excl)
+#' Read the EMM Final.Decision table from the workbook at its config path (never hard-coded IDs).
+#' Stops if the path is unset, the file is missing, or the sheet is absent.
+#' @param path workbook path (default CONFIG TR_BOTH_EMM_PATH, env R219_TR_BOTH_EMM)
+#' @return tibble(ID, decision_class) from hl_dx_decisions_from_emm()
+hl_dx_load_decisions <- function(path = get0("TR_BOTH_EMM_PATH", ifnotfound = NULL)) {
+  if (is.null(path) || !file.exists(path))
+    stop("EMM workbook missing (R219_TR_BOTH_EMM / CONFIG$tr_review_dir): ", path)
+  sheets <- openxlsx::getSheetNames(path)
+  if (!HLDX_EMM_SHEET %in% sheets)
+    stop("EMM sheet not found: ", HLDX_EMM_SHEET, ". Available: ", paste(sheets, collapse = ", "))
+  hl_dx_decisions_from_emm(openxlsx::read.xlsx(path, sheet = HLDX_EMM_SHEET))
 }
 
-#' DX-03: no patient with a TR HL diagnosis (new lists) in DEMOGRAPHIC is missing from the cohort,
-#' except those removed by the NHL decision switch. Stops on violation (counts only in the message).
-#' @return invisible list(n_tr_hl_in_demog, n_in_cohort, n_excluded_by_switch)
-assert_tr_hl_not_excluded <- function(cohort_ids, tr_hl_ids, demog_ids, switch_excluded = character(0)) {
+#' IDs whose Final.Decision is NHL (counted as NHL; decision by the analyst 2026-12-10).
+hl_dx_nhl_decision_ids <- function(decisions) {
+  if (is.null(decisions)) return(character(0))
+  as.character(decisions$ID[decisions$decision_class == "nhl"])
+}
+
+#' Reclassify patients whose Final.Decision is NHL as tumor registry NHL only (tr_hl_dx FALSE,
+#' tr_nhl_dx TRUE). The existing cohort rule (registry NHL without registry HL is excluded) then removes
+#' them. Single place for the reclassification: build_tr_lymphoma_flags() (gantt flags, R/47, R/212,
+#' R/216, R/193), R/217 and R/219 all call it. Patients not in the registry (flag NA) are left alone.
+#' @param flags data frame with tr_hl_dx and tr_nhl_dx (logical, NA = not in TR) and an id column
+#' @param decisions NULL or tibble(ID, decision_class)
+#' @param id_col "ID" (tr_flags_from_codes) or "patient_id" (build_tr_lymphoma_flags)
+#' @return flags with the reclassification applied; attribute "nhl_decision_moved_ids" = IDs whose
+#'   tr_hl_dx changed from TRUE to FALSE (in memory only; never written out)
+apply_nhl_decision_to_flags <- function(flags, decisions, id_col = "ID") {
+  stopifnot(is.data.frame(flags), all(c(id_col, "tr_hl_dx", "tr_nhl_dx") %in% names(flags)))
+  nhl_ids <- hl_dx_nhl_decision_ids(decisions)
+  hit <- as.character(flags[[id_col]]) %in% nhl_ids & !is.na(flags$tr_hl_dx) & !is.na(flags$tr_nhl_dx)
+  moved <- hit & flags$tr_hl_dx %in% TRUE
+  out <- flags
+  out$tr_hl_dx[hit]  <- FALSE
+  out$tr_nhl_dx[hit] <- TRUE
+  attr(out, "nhl_decision_moved_ids") <- as.character(flags[[id_col]][moved])
+  # keep attributes set by the caller (e.g. tr_hl_ids_all)
+  for (a in setdiff(names(attributes(flags)), c("names", "row.names", "class", "nhl_decision_moved_ids")))
+    attr(out, a) <- attr(flags, a)
+  out
+}
+
+#' DX-03: no patient with a TR HL diagnosis (new lists, BEFORE the NHL decision) in DEMOGRAPHIC is
+#' missing from the cohort, except a patient whose Final.Decision is NHL; and no patient whose
+#' Final.Decision is NHL is in the cohort. Stops on violation (counts only in the message).
+#' @param tr_hl_ids TR HL IDs before the NHL decision reclassification
+#' @param nhl_decision_ids IDs with Final.Decision NHL (hl_dx_nhl_decision_ids())
+#' @return invisible list(n_tr_hl_in_demog, n_in_cohort, n_excluded_by_decision)
+assert_tr_hl_not_excluded <- function(cohort_ids, tr_hl_ids, demog_ids, nhl_decision_ids = character(0)) {
   tr_hl <- intersect(unique(as.character(tr_hl_ids)), unique(as.character(demog_ids)))
-  missing <- setdiff(tr_hl, c(as.character(cohort_ids), as.character(switch_excluded)))
+  nhl <- as.character(nhl_decision_ids)
+  missing <- setdiff(tr_hl, c(as.character(cohort_ids), nhl))
   if (length(missing) > 0L)
     stop("DX-03 violated: ", length(missing), " TR-HL patient(s) in DEMOGRAPHIC are not in the cohort ",
-         "and were not removed by the NHL decision switch")
+         "and do not have Final.Decision NHL")
+  kept <- intersect(nhl, as.character(cohort_ids))
+  if (length(kept) > 0L)
+    stop("DX-03 violated: ", length(kept), " patient(s) with Final.Decision NHL are in the cohort")
   invisible(list(n_tr_hl_in_demog = length(tr_hl),
                  n_in_cohort = length(intersect(tr_hl, as.character(cohort_ids))),
-                 n_excluded_by_switch = length(intersect(tr_hl, as.character(switch_excluded)))))
+                 n_excluded_by_decision = length(intersect(tr_hl, nhl))))
+}
+
+#' Disclosure-safe before/after table of the NHL decision. Cells are the HL x NHL crosstab and the
+#' cohort size. A crosstab cell that changes by 1-10 prints "suppressed (change <11)" in the after column
+#' (disclose_after_counts, with its singleton complement rule); the cohort before total prints "suppressed"
+#' when the removed count is 1-10 (suppress_derived_total). So the number of patients moved cannot be
+#' derived from before - after, and the moved count itself prints "<11" when it is 1-10.
+#' @param flags_before,flags_after flags with tr_hl_dx / tr_nhl_dx
+#' @param cohort_before,cohort_after integer cohort sizes
+#' @return list(crosstab = tibble(TR HL, TR NHL, before, after), cohort = tibble(stage, patients),
+#'   moved_display = character(1))
+hl_dx_nhl_decision_tables <- function(flags_before, flags_after, cohort_before, cohort_after) {
+  xb <- am_tr_crosstab(flags_before); xa <- am_tr_crosstab(flags_after)
+  cells <- dplyr::distinct(dplyr::bind_rows(xb[, c("TR HL", "TR NHL")], xa[, c("TR HL", "TR NHL")]))
+  pick <- function(x) {
+    v <- x$n[match(paste(cells$`TR HL`, cells$`TR NHL`), paste(x$`TR HL`, x$`TR NHL`))]
+    v[is.na(v)] <- 0L; v
+  }
+  nb <- pick(xb); na_ <- pick(xa)
+  moved <- sum(pmax(na_ - nb, 0))
+  cross <- dplyr::tibble(`TR HL` = cells$`TR HL`, `TR NHL` = cells$`TR NHL`,
+                         before = am_fmt_n(nb), after = disclose_after_counts(nb, na_))
+  # the cohort after the decision is the delivered total and always prints (rule 3); the before total is
+  # the derived one (after + removed), so it prints "suppressed" when the removed count is 1-10
+  cohort <- dplyr::tibble(stage = c("cohort before decision", "cohort after decision"),
+                          patients = c(suppress_derived_total(cohort_before, cohort_before - cohort_after),
+                                       supp_cell(cohort_after)))
+  list(crosstab = cross, cohort = cohort, moved_display = supp_cell(moved))
 }
 
 #' DX-04: chemo-path guard. Membership is a function of (rule A ids, TR flags, DEMOGRAPHIC, NHL

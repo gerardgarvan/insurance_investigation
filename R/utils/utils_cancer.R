@@ -227,7 +227,13 @@ classify_abvd_episode <- function(drug_names, regimen_label_r28) {
 #'
 #' Attributes:
 #'   attr(, "tr_hl_ids_all")    — all TR-HL patient IDs in TUMOR_REGISTRY_ALL
-#'                                 (not limited to patient_ids; used for D-06)
+#'                                 (not limited to patient_ids; used for D-06), after the
+#'                                 Final.Decision NHL reclassification
+#'   attr(, "tr_hl_ids_all_before_decision") — same, before the reclassification
+#'   attr(, "nhl_decision_moved_ids") — patient_ids moved from HL to NHL-only by the decision
+#'
+#' Phase 219 decision (2026-12-10): a patient whose EMM Final.Decision is "NHL" is returned as
+#' tr_hl_dx FALSE, tr_nhl_dx TRUE (read from TR_BOTH_EMM_PATH; stops if the file is missing).
 #'   attr(, "unlisted_lymphoid") — tibble: code, n_patients for 4-digit histology
 #'                                 codes 9590-9999 seen in patient_ids rows that are
 #'                                 in neither hl_histology nor nhl_histology (D-05)
@@ -344,7 +350,13 @@ build_tr_lymphoma_flags <- function(patient_ids) {
     )
   )
 
-  attr(result, "tr_hl_ids_all")    <- hl_ids_all
+  # Phase 219 decision (2026-12-10): Final.Decision NHL in the EMM workbook = counted as NHL only
+  # (tr_hl_dx FALSE, tr_nhl_dx TRUE). Decisions are read from the workbook at TR_BOTH_EMM_PATH;
+  # the run stops if it is missing. The cohort rule then excludes these patients.
+  decisions <- hl_dx_load_decisions()
+  result <- apply_nhl_decision_to_flags(result, decisions, id_col = "patient_id")
+  attr(result, "tr_hl_ids_all")    <- setdiff(hl_ids_all, hl_dx_nhl_decision_ids(decisions))
+  attr(result, "tr_hl_ids_all_before_decision") <- hl_ids_all
   attr(result, "unlisted_lymphoid") <- lymphoid_codes
   result
 }

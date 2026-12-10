@@ -6,7 +6,7 @@
 # Outputs
 #   output/219_cohort_rules_<RUN_DATE>.xlsx   KEY sheet first; counts 1-10 -> "<11"; no patient IDs.
 #       Sheets: KEY, derivation_sites, date_change_by_site, date_change_totals, earlier_date_basis,
-#               pre_window_dates, nhl_decision, dx04_guard, waterfall_old_new, waterfall_nhl_exclude,
+#               pre_window_dates, nhl_decision, nhl_decision_crosstab, dx04_guard, waterfall_old_new,
 #               dob_conflict_switch (proposed rule: confirmed dates that change when tr_demo_dob_conflict patients use the first HL code date)
 #       Complementary suppression (utils_complementary_suppression.R): within a table only; hidden-by-derivation cells print "suppressed"; totals of 11+ print.
 #
@@ -23,8 +23,9 @@
 #   R219_TR_BOTH_EMM   <tr_review_dir>/tr_both_hl_nhl_dx_EMM.xlsx   (CONFIG TR_BOTH_EMM_PATH)
 #   R219_SSC_RDS       output/internal/single_source_care_20261117.rds   (site, as R/212)
 #   R219_GANTT_CSV     output/gantt_episodes_180.csv                     (chemo designation, DX-04)
-# Switches (R/00_config.R): HL_DX_DATE_RULE (R219_HL_DX_DATE_RULE), TR_NHL_DECISION (R219_NHL_DECISION).
-# The report shows both NHL options regardless of the switch.
+# Switch (R/00_config.R): HL_DX_DATE_RULE (R219_HL_DX_DATE_RULE). The NHL decision (2026-12-10, analyst) has no
+# switch: Final.Decision NHL = counted as NHL, excluded. The report shows the crosstab and the cohort before and
+# after the decision; the 'before' cohort reproduces the earlier 9,179 for comparison.
 #
 # Run interactively on HiPerGator:
 #   module load R/4.5; R --no-save
@@ -116,36 +117,41 @@ tr_long <- bind_rows(
 flags_old <- tr_flags_from_codes(tr_long, ICD_CODES$hl_histology, ICD_CODES$nhl_histology)
 flags_new <- tr_flags_from_codes(tr_long, ICD_CODES$tr_hl_histology, ICD_CODES$tr_nhl_histology)
 ids_hl_old <- flags_old$ID[flags_old$tr_hl_dx];  ids_nhl_old <- flags_old$ID[flags_old$tr_nhl_dx]
-ids_hl_new <- flags_new$ID[flags_new$tr_hl_dx];  ids_nhl_new <- flags_new$ID[flags_new$tr_nhl_dx]
-ids_neither_new <- flags_new$ID[!flags_new$tr_hl_dx & !flags_new$tr_nhl_dx]
+# Decision 2026-12-10: Final.Decision NHL = counted as NHL (tr_hl_dx FALSE, tr_nhl_dx TRUE). flags_new is
+# BEFORE the decision, flags_dec AFTER it (same function the pipeline uses, build_tr_lymphoma_flags()).
+flags_dec <- apply_nhl_decision_to_flags(flags_new, decisions)
+nhl_dec_ids <- hl_dx_nhl_decision_ids(decisions)
+ids_hl_pre <- flags_new$ID[flags_new$tr_hl_dx];  ids_nhl_pre <- flags_new$ID[flags_new$tr_nhl_dx]
+ids_hl_new <- flags_dec$ID[flags_dec$tr_hl_dx];  ids_nhl_new <- flags_dec$ID[flags_dec$tr_nhl_dx]
+ids_neither_new <- flags_dec$ID[!flags_dec$tr_hl_dx & !flags_dec$tr_nhl_dx]
 ids_neither_old <- flags_old$ID[!flags_old$tr_hl_dx & !flags_old$tr_nhl_dx]
-message(glue("  TR crosstab (new lists): HL only {fmt_sup(sum(flags_new$tr_hl_dx & !flags_new$tr_nhl_dx))}; ",
-             "neither {fmt_sup(length(ids_neither_new))}; both {fmt_sup(sum(flags_new$tr_hl_dx & flags_new$tr_nhl_dx))}; ",
-             "NHL only {fmt_sup(sum(!flags_new$tr_hl_dx & flags_new$tr_nhl_dx))}"))
 
-# ---- old and new cohorts (same membership function; no pinned cohort rds read) ----------------
+# ---- old cohort, cohort before the decision, cohort after it (same membership function) ----------
 sets_old <- apply_cohort_rule_v315(dx2$ID, ids_hl_old, ids_nhl_old, character(0), ids_demog)
+sets_pre <- apply_cohort_rule_v315(dx2$ID, ids_hl_pre, ids_nhl_pre, character(0), ids_demog)
 sets_new <- apply_cohort_rule_v315(dx2$ID, ids_hl_new, ids_nhl_new, character(0), ids_demog)
 cohort_old <- sets_old$new
-sw_inc <- apply_nhl_decision_switch(sets_new$new, decisions, "include")
-sw_exc <- apply_nhl_decision_switch(sets_new$new, decisions, "exclude")
-# include total prints; the exclude total is include minus the removed count, so it is "suppressed"
-# when the removed count is 1-10
-coh_disp <- c(supp_cell(length(cohort_old)), supp_cell(length(sw_inc$ids)),
-              suppress_derived_total(length(sw_exc$ids), length(sw_exc$excluded)))
-message(glue("  cohort old {coh_disp[1]}; new (NHL include) {coh_disp[2]}; ",
-             "new (NHL exclude) {coh_disp[3]}; removed by exclude {fmt_sup(length(sw_exc$excluded))}"))
+cohort_pre <- sets_pre$new      # reproduces the earlier cohort (9,179 in the 2026-12-09 run) for comparison
+cohort_new <- sets_new$new      # after the decision: the cohort used downstream
 
-# ---- DX-03 under each NHL option ----------------------------------------------------------------
-dx03_inc <- assert_tr_hl_not_excluded(sw_inc$ids, ids_hl_new, ids_demog, sw_inc$excluded)
-dx03_exc <- assert_tr_hl_not_excluded(sw_exc$ids, ids_hl_new, ids_demog, sw_exc$excluded)
-d3 <- c(supp_cell(c(dx03_inc$n_tr_hl_in_demog, dx03_inc$n_in_cohort)),
-        suppress_derived_total(dx03_exc$n_in_cohort, dx03_exc$n_excluded_by_switch))
-message(glue("  DX-03 OK: TR-HL in DEMOGRAPHIC {d3[1]}; include: in cohort {d3[2]}; ",
-             "exclude: in cohort {d3[3]}, removed by switch {fmt_sup(dx03_exc$n_excluded_by_switch)}"))
+# crosstab and cohort, before and after the decision; displays masked so the moved count is not derivable
+dec_out <- hl_dx_nhl_decision_tables(flags_new, flags_dec, length(cohort_pre), length(cohort_new))
+for (i in seq_len(nrow(dec_out$crosstab)))
+  message(glue("  TR crosstab HL={dec_out$crosstab[[1]][i]} NHL={dec_out$crosstab[[2]][i]}: ",
+               "before decision {dec_out$crosstab$before[i]}; after {dec_out$crosstab$after[i]}"))
+message(glue("  Final.Decision NHL patients reclassified as NHL only: {dec_out$moved_display}; ",
+             "cohort old {supp_cell(length(cohort_old))}; before decision {dec_out$cohort$patients[1]}; ",
+             "after decision {dec_out$cohort$patients[2]}"))
 
-# ---- DX-04 chemo-path guard (cohort from sets_new$new; chemo ids from the gantt) -----------------
-g4 <- assert_cohort_independent_of_chemo(sw_inc$ids, dx2$ID, ids_hl_new, chemo_ids, ids_neither_new)
+# ---- DX-03: the only permitted exclusion is a patient with Final.Decision NHL -----------------------
+dx03 <- assert_tr_hl_not_excluded(cohort_new, ids_hl_pre, ids_demog, nhl_dec_ids)
+d3 <- c(supp_cell(dx03$n_tr_hl_in_demog),
+        suppress_derived_total(dx03$n_in_cohort, dx03$n_excluded_by_decision))   # in cohort = total - excluded
+message(glue("  DX-03 OK: TR-HL (before decision) in DEMOGRAPHIC {d3[1]}; in cohort {d3[2]}; ",
+             "excluded as Final.Decision NHL: {fmt_sup(dx03$n_excluded_by_decision)}"))
+
+# ---- DX-04 chemo-path guard (cohort after the decision; chemo ids from the gantt) -----------------
+g4 <- assert_cohort_independent_of_chemo(cohort_new, dx2$ID, ids_hl_new, chemo_ids, ids_neither_new)
 rule_a_all_demog <- length(rule_a_demog) == length(ids_demog)
 g4_chemo <- supp_cell(c(g4$n_chemo_not_dx_based, g4$n_chemo_not_dx_in_cohort))
 g4_nei   <- supp_cell(c(g4$n_neither, g4$n_neither_in_cohort, g4$n_neither_meet_rule_a))
@@ -158,14 +164,14 @@ tr_rec <- hl_dx_tr_records(tr_raw, sentinel_cutoff = SENTINEL_CUTOFF)
 dob_conf_ids <- age_tr_demo_dob_conflict_ids(dob_rec)
 res <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology, decisions = decisions, rule = "new",
                           dob_conflict_ids = dob_conf_ids, dob_conflict_switch = HL_DX_DOB_CONFLICT_SWITCH)
-res_c <- res |> filter(ID %in% sw_inc$ids)
+res_c <- res |> filter(ID %in% cohort_new)
 
 # ---- proposed rule: tr_demo_dob_conflict switch (pending team confirmation) ---------------------------
 # Confirmed dates with the switch off vs on, both computed here regardless of the config value.
 res_sw_off <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology, decisions = decisions, rule = "new",
-                                 dob_conflict_ids = dob_conf_ids, dob_conflict_switch = FALSE) |> filter(ID %in% sw_inc$ids)
+                                 dob_conflict_ids = dob_conf_ids, dob_conflict_switch = FALSE) |> filter(ID %in% cohort_new)
 res_sw_on  <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology, decisions = decisions, rule = "new",
-                                 dob_conflict_ids = dob_conf_ids, dob_conflict_switch = TRUE) |> filter(ID %in% sw_inc$ids)
+                                 dob_conflict_ids = dob_conf_ids, dob_conflict_switch = TRUE) |> filter(ID %in% cohort_new)
 stopifnot(identical(res_sw_off$ID, res_sw_on$ID))
 sw_cls <- hl_dx_date_change_class(data.frame(ID = res_sw_off$ID, date_old = res_sw_off$date_new, date_new = res_sw_on$date_new))
 n_flag_all <- length(dob_conf_ids); n_flag_coh <- sum(res_sw_on$ID %in% dob_conf_ids)
@@ -175,7 +181,7 @@ sw_dir <- table(factor(sw_cls$direction[!sw_cls$direction %in% c("unchanged", "n
 dob_conf_counts <- age_tr_demo_dob_conflict_counts(dob_rec)
 dob_sw_tbl <- bind_rows(
   tibble(item = "patients flagged tr_demo_dob_conflict (all)", n = n_flag_all, n_display = fmt_sup(n_flag_all)),
-  tibble(item = "  of which in the cohort (NHL include)", n = n_flag_coh, n_display = fmt_sup(n_flag_coh)),
+  tibble(item = "  of which in the cohort (after the NHL decision)", n = n_flag_coh, n_display = fmt_sup(n_flag_coh)),
   tibble(item = "cohort patients whose confirmed date changes with the switch on", n = n_sw_changed, n_display = fmt_sup(n_sw_changed)),
   tibble(item = paste0("  direction: ", names(sw_dir)), n = as.integer(sw_dir),
          n_display = suppress_cells_complementary(as.integer(sw_dir))))
@@ -185,7 +191,7 @@ for (i in seq_len(nrow(dob_conf_counts)))
   message(glue("  dob-conflict {dob_conf_counts$table[i]}: compared {dob_conf_counts$records_compared_display[i]}; ",
                "conflict {dob_conf_counts$records_conflict_display[i]}; patients {dob_conf_counts$patients_conflict_display[i]}"))
 chg <- hl_dx_date_change_by_site(res_c, site_map)
-wf_inc <- hl_dx_cohort_date_waterfall(cohort_old, sw_inc$ids, res, site_map)
+wf_inc <- hl_dx_cohort_date_waterfall(cohort_old, cohort_new, res, site_map)
 tot_dir <- hl_dx_direction_totals(res_c, site_map)
 # The console "changed" figure IS the waterfall dates_changed ALL display (one source); the directions
 # come from tot_dir. ALL totals always print (Phase 219 fix 3).
@@ -216,24 +222,16 @@ if (!is.null(pre_win)) {
 }
 
 # ---- DX-01: NHL decision counts, each way -------------------------------------------------------
-nhl_tbl <- tibble(
-  option = c("include (default, current behaviour)", "exclude"),
-  cohort_n = c(length(sw_inc$ids), length(sw_exc$ids)),
-  removed_by_switch_n = c(length(sw_inc$excluded), length(sw_exc$excluded))) |>
-  mutate(cohort = c(supp_cell(cohort_n[1]), suppress_derived_total(cohort_n[2], removed_by_switch_n[2])),
-         removed_by_switch = supp_cell(removed_by_switch_n)) |>
-  select(option, cohort, removed_by_switch)
 dec_tbl <- tibble(`Final.Decision class` = names(dec_n), patients = vapply(as.integer(dec_n), fmt_sup, character(1)),
                   `date used` = c(both = "TR HL record date", first_code = "first HL diagnosis code date",
-                                  nhl = "default rule (TR HL record date); membership per TR_NHL_DECISION",
+                                  nhl = "counted as NHL: excluded from the cohort (no date used)",
                                   none = "default rule")[names(dec_n)])
 
 # ---- DX-05 waterfalls --------------------------------------------------------------------------------
-wf_exc <- hl_dx_cohort_date_waterfall(cohort_old, sw_exc$ids, res, site_map)
 wide <- function(w) w |> select(step, site, n_display) |>
   tidyr::pivot_wider(names_from = step, values_from = n_display) |> arrange(site != "ALL", site)
 for (s in c("old", "gained", "lost", "new", "dates_changed"))
-  message(glue("  waterfall (NHL include) {s}: ALL {wf_inc$n_display[wf_inc$step == s & wf_inc$site == 'ALL']}"))
+  message(glue("  waterfall (after NHL decision) {s}: ALL {wf_inc$n_display[wf_inc$step == s & wf_inc$site == 'ALL']}"))
 
 # ---- derivation sites (static, from code reading 2026-12-09) ---------------------------------------------
 sites_tbl <- tibble(
@@ -251,10 +249,10 @@ sites_tbl <- tibble(
 
 # ---- workbook ---------------------------------------------------------------------------------------------
 key <- tibble(
-  item = c("script", "run date", "HL_DX_DATE_RULE", "TR_NHL_DECISION", "NHL options shown",
+  item = c("script", "run date", "HL_DX_DATE_RULE", "NHL decision", "NHL decision shown",
            "cohort old", "cohort new", "site", "suppression",
            "pin: EMM workbook", "pin: single-source-care rds", "pin: gantt csv", "assumptions"),
-  value = c("R/219_cohort_rules_report.R", RUN_DATE, HL_DX_DATE_RULE, TR_NHL_DECISION, "include and exclude (both)",
+  value = c("R/219_cohort_rules_report.R", RUN_DATE, HL_DX_DATE_RULE, "Final.Decision NHL = counted as NHL (excluded); no switch", "before and after the decision",
             "TR flags from category_old lists; same membership function", "TR flags from category_new lists; NHL switch applied",
             "R/169 primary_source (as R/212)", "counts 1-10 shown <11; a cell hidden only to block derivation shown 'suppressed'; totals of 11+ always print",
             glue("{basename(p_emm)}; pinned = {pins$emm$pinned}"), glue("{basename(p_ssc)}; pinned = {pins$ssc$pinned}"),
@@ -264,7 +262,7 @@ key <- bind_rows(key, tibble(
   item = c("HL_DX_DOB_CONFLICT_SWITCH", "HL_DX_PRE_WINDOW", "HL_DX_STUDY_START", "first encounter", "complementary suppression"),
   value = c(paste0(HL_DX_DOB_CONFLICT_SWITCH, " (proposed rule, pending team confirmation; sheet dob_conflict_switch)"), HL_DX_PRE_WINDOW, as.character(HL_DX_STUDY_START),
             glue("ENCOUNTER min(ADMIT_DATE) per ID, dates before {HL_DX_ENC_SENTINEL_CUTOFF} excluded"),
-            "within a by-site table a row or column with exactly one small cell also hides its next-smallest cell ('suppressed'); row/column and overall totals print; NHL exclude total 'suppressed' when removed count is 1-10 (R/utils/utils_complementary_suppression.R)")))
+            "within a by-site table a row or column with exactly one small cell also hides its next-smallest cell ('suppressed'); row/column and overall totals print; cohort before the NHL decision 'suppressed' and crosstab 'after' cells masked when the change is 1-10 (R/utils/utils_complementary_suppression.R)")))
 sheets <- list(KEY = key, derivation_sites = sites_tbl,
                date_change_by_site = chg |> transmute(direction, band, site, n_patients = n_display),
                date_change_totals = tot_dir |> transmute(direction, site, n_patients = n_display),
@@ -272,13 +270,14 @@ sheets <- list(KEY = key, derivation_sites = sites_tbl,
                pre_window_dates = if (!is.null(pre_win)) pre_win |> transmute(rule, metric, band, n_patients = n_display) else
                  tibble(note = "HL_DX_PRE_WINDOW = off"),
                nhl_decision = bind_rows(mutate(dec_tbl, table = "Final.Decision classes"),
-                                        mutate(nhl_tbl, table = "NHL switch") ) |> select(table, everything()),
+                                        dec_out$cohort |> mutate(table = "Cohort before / after the NHL decision") ) |> select(table, everything()),
+               nhl_decision_crosstab = dec_out$crosstab |> mutate(`patients moved` = c(dec_out$moved_display, rep("", n() - 1L))),
                dx04_guard = tibble(
                  item = c("chemo patients without rule A and without TR HL", "  of which in cohort",
                           "neither HL nor NHL in TR (new lists)", "  in cohort", "  meet rule A",
                           "rule A holds for every DEMOGRAPHIC patient"),
                  value = c(g4_chemo, g4_nei, as.character(rule_a_all_demog))),
-               waterfall_old_new = wide(wf_inc), waterfall_nhl_exclude = wide(wf_exc),
+               waterfall_old_new = wide(wf_inc),
                dob_conflict_switch = bind_rows(
                  tibble(item = "PROPOSED RULE, pending team confirmation", n_patients = ""),
                  dob_sw_tbl |> transmute(item, n_patients = n_display)))

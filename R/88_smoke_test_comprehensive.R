@@ -8657,13 +8657,16 @@ p219_47 <- p213_rd("R/47_cancer_summary_refined.R")
 p219_02 <- p213_rd("R/02_harmonize_payer.R")
 p219_s  <- p213_rd("R/219_cohort_rules_report.R")
 p219_c  <- p213_rd("R/00_config.R")
-check("DX-03: no patient with a TR HL diagnosis (DEMOGRAPHIC) is excluded except by the NHL decision switch; the assertion stops on a violation and R/47 calls it (Phase 219)",
+check("DX-03: the only permitted exclusion of a TR HL patient (DEMOGRAPHIC) is Final.Decision NHL; the assertion stops on any other exclusion and if an NHL-decision patient is in the cohort; R/47 calls it; the NHL decision is applied once in build_tr_lymphoma_flags() with no include/exclude switch (Phase 219, decision 2026-12-10)",
       grepl("assert_tr_hl_not_excluded(", p219_47, fixed = TRUE) &&
-        grepl("apply_nhl_decision_switch(", p219_47, fixed = TRUE) &&
+        grepl("apply_nhl_decision_to_flags(", p213_rd("R/utils/utils_cancer.R"), fixed = TRUE) &&
+        grepl("apply_nhl_decision_to_flags(", p219_s, fixed = TRUE) &&
+        !exists("apply_nhl_decision_switch") && !exists("TR_NHL_DECISION") &&
         { ok219 <- try(assert_tr_hl_not_excluded(c("a", "b"), c("a", "b", "x"), c("a", "b"), character(0)), silent = TRUE)
           bad219 <- try(assert_tr_hl_not_excluded(c("a"), c("a", "b"), c("a", "b"), character(0)), silent = TRUE)
           !inherits(ok219, "try-error") && inherits(bad219, "try-error") &&
-            !inherits(try(assert_tr_hl_not_excluded(c("a"), c("a", "b"), c("a", "b"), "b"), silent = TRUE), "try-error") })
+            !inherits(try(assert_tr_hl_not_excluded(c("a"), c("a", "b"), c("a", "b"), "b"), silent = TRUE), "try-error") &&
+            inherits(try(assert_tr_hl_not_excluded(c("a", "b"), c("a", "b"), c("a", "b"), "b"), silent = TRUE), "try-error") })
 check("DX-04: chemo designation cannot admit a patient (guard stops if a chemo-only patient is in the cohort); R/219 reports the neither-patient counts (Phase 219)",
       { g219 <- try(assert_cohort_independent_of_chemo(c("a", "n"), c("a", "n"), character(0), c("a", "z"), "n"), silent = TRUE)
         !inherits(g219, "try-error") && g219$n_neither_meet_rule_a == 1L &&
@@ -8671,7 +8674,7 @@ check("DX-04: chemo designation cannot admit a patient (guard stops if a chemo-o
         grepl("assert_cohort_independent_of_chemo(", p219_s, fixed = TRUE))
 check("DX-02: one helper resolve_hl_dx_date() used by R/47 and R/02 behind HL_DX_DATE_RULE (default new); new rule takes the TR HL-histology record date, not the earliest TR record (Phase 219)",
       grepl("resolve_hl_dx_date(", p219_47, fixed = TRUE) && grepl("resolve_hl_dx_date(", p219_02, fixed = TRUE) &&
-        identical(HL_DX_DATE_RULE, "new") && identical(TR_NHL_DECISION, "include") &&
+        identical(HL_DX_DATE_RULE, "new") &&
         { r219 <- resolve_hl_dx_date(
             dplyr::tibble(ID = "a", first_dx_date_diagnosis = as.Date("2016-01-01")),
             hl_dx_tr_records(data.frame(ID = c("a", "a"), HISTOLOGICAL_TYPE = c("96503", "81403"),

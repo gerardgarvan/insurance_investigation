@@ -159,24 +159,20 @@ for (s_nm in names(COHORT_WATERFALL_STEPS)) {
 }
 
 # Phase 219 (DX-01): EMM Final.Decision for the patients with both HL and NHL in the TR.
-# Read from CONFIG path (TR_BOTH_EMM_PATH); never hard-coded IDs. "NHL" decision: TR_NHL_DECISION
-# switch (default include = current behaviour; open team question).
-emm_decisions_219 <- NULL
-if (HL_DX_DATE_RULE == "new" || TR_NHL_DECISION == "exclude") {
-  if (is.null(TR_BOTH_EMM_PATH) || !file.exists(TR_BOTH_EMM_PATH))
-    stop("[R47] EMM workbook missing (R219_TR_BOTH_EMM / CONFIG$tr_review_dir): ", TR_BOTH_EMM_PATH)
-  emm_decisions_219 <- hl_dx_decisions_from_emm(
-    openxlsx::read.xlsx(TR_BOTH_EMM_PATH, sheet = HLDX_EMM_SHEET))
-  message(glue("  EMM decisions ({basename(TR_BOTH_EMM_PATH)}): both={sum(emm_decisions_219$decision_class == 'both')}; ",
-               "first_code={sum(emm_decisions_219$decision_class == 'first_code')}; ",
-               "nhl={sum(emm_decisions_219$decision_class == 'nhl')}; none={sum(emm_decisions_219$decision_class == 'none')}"))
-}
-nhl_sw_219 <- apply_nhl_decision_switch(sets_212$new, emm_decisions_219, TR_NHL_DECISION)
-message(glue("  TR_NHL_DECISION = {TR_NHL_DECISION}: removed by the NHL decision switch: {fmt_sup(length(nhl_sw_219$excluded))}"))
-# DX-03: no TR-HL patient in DEMOGRAPHIC is excluded, other than by the NHL decision switch.
-dx03_219 <- assert_tr_hl_not_excluded(nhl_sw_219$ids, ids_tr_hl_212, ids_demog_212, nhl_sw_219$excluded)
-message(glue("  DX-03 OK: TR-HL in DEMOGRAPHIC {fmt_sup(dx03_219$n_tr_hl_in_demog)}; in cohort {fmt_sup(dx03_219$n_in_cohort)}; removed by NHL switch {fmt_sup(dx03_219$n_excluded_by_switch)}"))
-confirmed_patients <- tibble(ID = nhl_sw_219$ids)
+# Read from CONFIG path (TR_BOTH_EMM_PATH); never hard-coded IDs. Decision 2026-12-10: Final.Decision
+# "NHL" = counted as NHL. build_tr_lymphoma_flags() already returned those patients as tr_hl_dx FALSE /
+# tr_nhl_dx TRUE, so apply_cohort_rule_v315() above excluded them (lost_trnhl). No switch.
+emm_decisions_219 <- hl_dx_load_decisions()
+nhl_ids_219 <- hl_dx_nhl_decision_ids(emm_decisions_219)
+message(glue("  EMM decisions ({basename(TR_BOTH_EMM_PATH)}): both={sum(emm_decisions_219$decision_class == 'both')}; ",
+             "first_code={sum(emm_decisions_219$decision_class == 'first_code')}; ",
+             "nhl={sum(emm_decisions_219$decision_class == 'nhl')}; none={sum(emm_decisions_219$decision_class == 'none')}"))
+# DX-03: no TR-HL patient in DEMOGRAPHIC is excluded, other than a patient with Final.Decision NHL.
+# TR-HL IDs before the decision = flags after the decision plus the patients the decision moved.
+ids_tr_hl_pre_219 <- union(ids_tr_hl_212, attr(trf_212, "nhl_decision_moved_ids"))
+dx03_219 <- assert_tr_hl_not_excluded(sets_212$new, ids_tr_hl_pre_219, ids_demog_212, nhl_ids_219)
+message(glue("  DX-03 OK: TR-HL in DEMOGRAPHIC {fmt_sup(dx03_219$n_tr_hl_in_demog)}; in cohort {fmt_sup(dx03_219$n_in_cohort)}; excluded as Final.Decision NHL {fmt_sup(dx03_219$n_excluded_by_decision)}"))
+confirmed_patients <- tibble(ID = sets_212$new)
 
 message(glue("Confirmed HL cohort: {format(nrow(confirmed_patients), big.mark=',')} patients (v3.15 rule: 2 HL encounters, TR-HL added, TR-NHL-only removed)"))
 

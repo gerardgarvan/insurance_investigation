@@ -4764,16 +4764,17 @@ BV_CONSOLIDATION_SCT_WINDOW_DAYS <- 90L
 #         TR diagnosis date" -> first HL diagnosis-code date.
 #   "old" = pre-Phase 219 R/47: earlier of the DIAGNOSIS HL date and the earliest TR
 #         DATE_OF_DIAGNOSIS of any TR record.
-# TR_NHL_DECISION (env R219_NHL_DECISION): what to do with patients whose EMM Final.Decision is
-#   "NHL" (open team question; the team has not decided):
-#   "include" (default, current behaviour) or "exclude".
+# EMM Final.Decision "NHL": CLOSED 2026-12-10 (analyst decision). The patient is counted as NHL: tumor
+#   registry NHL only (tr_hl_dx FALSE, tr_nhl_dx TRUE), so the existing rule that excludes registry NHL
+#   without registry HL removes the patient from the HL cohort. There is no switch (the former
+#   TR_NHL_DECISION / R219_NHL_DECISION was removed); R/219 reports the cohort before and after the
+#   decision, and its "before" figure reproduces the earlier 9,179 cohort for comparison.
+#   Applied in build_tr_lymphoma_flags() via apply_nhl_decision_to_flags().
 # TR_BOTH_EMM_PATH (env R219_TR_BOTH_EMM): the EMM workbook; never hard-code patient IDs.
 # Helpers: R/utils/utils_hl_dx_date.R.
 # ------------------------------------------------------------------------------
 HL_DX_DATE_RULE <- tolower(Sys.getenv("R219_HL_DX_DATE_RULE", "new"))
 stopifnot(HL_DX_DATE_RULE %in% c("new", "old"))
-TR_NHL_DECISION <- tolower(Sys.getenv("R219_NHL_DECISION", "include"))
-stopifnot(TR_NHL_DECISION %in% c("include", "exclude"))
 # HL_DX_DOB_CONFLICT_SWITCH (env R219_DOB_CONFLICT, "on" default / "off"): PROPOSED RULE, pending team
 #   confirmation. "on": a patient flagged tr_demo_dob_conflict (a TR1 / TR2 birth year more than one year
 #   from the unmasked DEMOGRAPHIC birth year; TR3 and masked years skipped) does not take a registry
