@@ -58,11 +58,17 @@ age_dob_to_date <- function(x) {
   d
 }
 
+AGE_TR_MAX_PLAUSIBLE <- 120L   # registry age above this (other than 200 / 999) is not a real age
+
 #' Classify TR AGE_AT_DIAGNOSIS. Returns data.frame(tr_age_num, tr_age_over89, tr_age_missing).
-#' 200 -> over89; 999 / NA / negative -> missing; any other value > 89 -> over89 (never numeric).
+#' 200 -> over89; 999 / NA / negative / above 120 (other than 200) -> missing;
+#' any other value 90-120 -> over89 (never numeric).
+#' Negative values (HiPerGator check 2026-12-10: two TUMOR_REGISTRY2 rows, two different values)
+#' are not a code and are treated as missing, as are implausible values above 120.
 age_clean_tr_age <- function(x) {
   v <- suppressWarnings(as.numeric(x))
-  missing <- is.na(v) | v == AGE_TR_CODE_MISSING | v < 0
+  missing <- is.na(v) | v == AGE_TR_CODE_MISSING | v < 0 |
+    (v > AGE_TR_MAX_PLAUSIBLE & v != AGE_TR_CODE_OVER89)
   over89  <- !missing & (v == AGE_TR_CODE_OVER89 | v > 89)
   num     <- ifelse(missing | over89, NA_real_, v)
   data.frame(tr_age_num = num, tr_age_over89 = over89, tr_age_missing = missing)
@@ -198,4 +204,57 @@ age_assert_no_tr_bdate_age <- function(table, source) {
   if (any(bad)) stop("[AGE] age computed from ", paste(unique(table[bad]), collapse = ", "),
                      " BDATE as a date; use DXAGE (200 = >89, 999 = missing)")
   invisible(TRUE)
+}
+
+# ------------------------------------------------------------------------------
+# Registry vs DEMOGRAPHIC birth-year conflict (PROPOSED RULE, pending team confirmation)
+# HiPerGator check 2026-12-10: registry age at diagnosis equals the DEMOGRAPHIC-derived age in
+# 1,073 of 1,092 comparable records; 10 of the 19 that differ have a registry birth year more than
+# one year from the DEMOGRAPHIC birth year (7 TR1, 3 TR2). A patient with such a record is flagged
+# tr_demo_dob_conflict. Compared per registry record:
+#   TUMOR_REGISTRY1: year of DATE_OF_BIRTH.  TUMOR_REGISTRY2: birth year recovered from BDATE
+#   (days since 1899-12-30, age_tr_birth_year()).  TUMOR_REGISTRY3: skipped.
+# Masked years (1900) on either side are skipped. Years only: no date or age is returned.
+# ------------------------------------------------------------------------------
+AGE_DOB_CONFLICT_YEARS  <- 1L                      # conflict = year difference greater than this
+AGE_DOB_CONFLICT_TABLES <- c("TUMOR_REGISTRY1", "TUMOR_REGISTRY2")
+
+#' Per-record birth-year comparison.
+#' @param id,table,dob  registry rows: patient ID, table name, raw DOB column
+#'   (TR1 DATE_OF_BIRTH; TR2 BDATE as stored). Rows of other tables (TR3) are dropped.
+#' @param demog_id,demog_dob DEMOGRAPHIC ID and BIRTH_DATE (first row per ID is used)
+#' @return data.frame(ID, table, tr_year, dem_year, compared, conflict); years are integers, masked -> NA.
+age_tr_demo_dob_records <- function(id, table, dob, demog_id, demog_dob) {
+  stopifnot(length(id) == length(table), length(id) == length(dob), length(demog_id) == length(demog_dob))
+  keep <- table %in% AGE_DOB_CONFLICT_TABLES
+  id <- as.character(id)[keep]; table <- as.character(table)[keep]; dob <- dob[keep]
+  tr_year <- rep(NA_integer_, length(id))
+  t1 <- table == "TUMOR_REGISTRY1"; t2 <- table == "TUMOR_REGISTRY2"
+  if (any(t1)) { y <- age_dob_year(dob[t1]); y[y == AGE_MASK_YEAR] <- NA_integer_; tr_year[t1] <- y }
+  if (any(t2)) tr_year[t2] <- age_tr_birth_year(dob[t2])$birth_year
+  dy <- age_dob_year(demog_dob); dy[!is.na(dy) & dy == AGE_MASK_YEAR] <- NA_integer_
+  di <- as.character(demog_id)
+  dem_year <- dy[match(id, di)]            # match() takes the first DEMOGRAPHIC row per ID
+  compared <- !is.na(tr_year) & !is.na(dem_year)
+  data.frame(ID = id, table = table, tr_year = tr_year, dem_year = dem_year, compared = compared,
+             conflict = compared & abs(tr_year - dem_year) > AGE_DOB_CONFLICT_YEARS,
+             stringsAsFactors = FALSE)
+}
+
+#' Patient IDs flagged tr_demo_dob_conflict (any compared registry record conflicts).
+age_tr_demo_dob_conflict_ids <- function(rec) unique(rec$ID[rec$conflict %in% TRUE])
+
+#' Counts by table plus an ANY row (distinct patients). Display columns use "<11" for 1-10.
+#' @return data.frame(table, records_compared, records_conflict, patients_conflict, *_display)
+age_tr_demo_dob_conflict_counts <- function(rec) {
+  one <- function(tb, r) data.frame(table = tb, records_compared = sum(r$compared),
+                                    records_conflict = sum(r$conflict),
+                                    patients_conflict = length(unique(r$ID[r$conflict])),
+                                    stringsAsFactors = FALSE)
+  out <- do.call(rbind, c(lapply(AGE_DOB_CONFLICT_TABLES, function(tb) one(tb, rec[rec$table == tb, ])),
+                          list(one("ANY (distinct patients)", rec))))
+  out$records_compared_display <- age_fmt_n(out$records_compared)
+  out$records_conflict_display <- age_fmt_n(out$records_conflict)
+  out$patients_conflict_display <- age_fmt_n(out$patients_conflict)
+  out
 }

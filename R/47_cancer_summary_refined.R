@@ -228,8 +228,15 @@ tr_dates <- if (HL_DX_DATE_RULE == "new") {
   tr_rec %>% filter(!is.na(date_legacy)) %>% distinct(ID)
 }
 
+# Proposed rule (pending team confirmation): birth-year conflict between registry and DEMOGRAPHIC
+# (HL_DX_DOB_CONFLICT_SWITCH); flagged patients use the first HL diagnosis-code date.
+dob_rec_219 <- hl_dx_dob_conflict_records()
+dob_conf_ids_219 <- age_tr_demo_dob_conflict_ids(dob_rec_219)
+message(glue("  tr_demo_dob_conflict patients: {fmt_sup(length(dob_conf_ids_219))}; HL_DX_DOB_CONFLICT_SWITCH = {HL_DX_DOB_CONFLICT_SWITCH}"))
 first_dx_res_219 <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology,
-                                       decisions = emm_decisions_219, rule = HL_DX_DATE_RULE)
+                                       decisions = emm_decisions_219, rule = HL_DX_DATE_RULE,
+                                       dob_conflict_ids = dob_conf_ids_219,
+                                       dob_conflict_switch = HL_DX_DOB_CONFLICT_SWITCH)
 first_dx <- first_dx_res_219 %>% select(ID, first_hl_dx_date, first_hl_dx_source, hl_dx_date_path)
 n_chg_219 <- hl_dx_date_change_class(first_dx_res_219) %>%
   filter(ID %in% as.character(confirmed_patients$ID), !direction %in% c("unchanged", "no_date")) %>% nrow()

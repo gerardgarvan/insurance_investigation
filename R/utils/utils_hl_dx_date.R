@@ -100,8 +100,16 @@ hl_dx_tr_records <- function(tr, sentinel_cutoff = as.Date("1910-01-01")) {
 #' @param rule "new" (AM-R06) or "old" (R/47 pre-Phase 219): which rule fills first_hl_dx_date
 #' @return tibble(ID, first_hl_dx_date, first_hl_dx_source, hl_dx_date_path, date_old, source_old,
 #'   date_new, source_new). Sources: "TUMOR_REGISTRY" | "DIAGNOSIS" | "Both" | NA.
-#'   Paths (new rule): tr_hl_record | code_first | emm_both_tr_hl | emm_first_code | none.
-resolve_hl_dx_date <- function(dx_dates, tr_rec, hl_codes, decisions = NULL, rule = c("new", "old")) {
+#'   Paths (new rule): tr_hl_record | code_first | emm_both_tr_hl | emm_first_code |
+#'   dob_conflict_first_code | none.
+#' @param dob_conflict_ids IDs flagged tr_demo_dob_conflict (age_tr_demo_dob_conflict_ids()); NULL = none.
+#' @param dob_conflict_switch TRUE (default; config HL_DX_DOB_CONFLICT_SWITCH, PROPOSED RULE pending team
+#'   confirmation): a flagged patient does not take a registry diagnosis date and uses the first HL
+#'   diagnosis-code date (path "dob_conflict_first_code"). Cohort membership is not touched here. The EMM
+#'   "first_code" decision keeps its own path label. Applies to rule "new" only.
+resolve_hl_dx_date <- function(dx_dates, tr_rec, hl_codes, decisions = NULL, rule = c("new", "old"),
+                               dob_conflict_ids = NULL,
+                               dob_conflict_switch = get0("HL_DX_DOB_CONFLICT_SWITCH", ifnotfound = TRUE)) {
   rule <- match.arg(rule)
   stopifnot(all(c("ID", "first_dx_date_diagnosis") %in% names(dx_dates)),
             all(c("ID", "hist4", "date_legacy", "date_tr") %in% names(tr_rec)))
@@ -139,7 +147,10 @@ resolve_hl_dx_date <- function(dx_dates, tr_rec, hl_codes, decisions = NULL, rul
     TRUE ~ NA_character_)
 
   # new rule
-  use_first_code <- d$decision_class == "first_code"
+  emm_first_code <- d$decision_class == "first_code"
+  conflict <- isTRUE(dob_conflict_switch) & d$ID %in% as.character(dob_conflict_ids) & !emm_first_code &
+    !is.na(d$tr_hl_date)   # only a patient who would take a registry date is re-routed
+  use_first_code <- emm_first_code | conflict
   use_tr <- !use_first_code & !is.na(d$tr_hl_date)
   d$date_new <- dplyr::case_when(use_first_code ~ d$code_date,
                                  use_tr ~ d$tr_hl_date,
@@ -148,7 +159,8 @@ resolve_hl_dx_date <- function(dx_dates, tr_rec, hl_codes, decisions = NULL, rul
                                    use_first_code ~ "DIAGNOSIS",
                                    use_tr ~ "TUMOR_REGISTRY",
                                    TRUE ~ "DIAGNOSIS")
-  d$path_new <- dplyr::case_when(use_first_code & !is.na(d$date_new) ~ "emm_first_code",
+  d$path_new <- dplyr::case_when(emm_first_code & !is.na(d$date_new) ~ "emm_first_code",
+                                 conflict & !is.na(d$date_new) ~ "dob_conflict_first_code",
                                  use_first_code ~ "none",
                                  use_tr & d$decision_class == "both" ~ "emm_both_tr_hl",
                                  use_tr ~ "tr_hl_record",
@@ -371,4 +383,22 @@ hl_dx_pre_window_summary <- function(res, first_enc, study_start = as.Date("2012
     out$n_display[ib] <- suppress_cells_complementary(out$n[ib])
   }
   out
+}
+
+#' Collect registry and DEMOGRAPHIC birth columns and return the per-record comparison
+#' (age_tr_demo_dob_records()). `get_tbl` is get_pcornet_table (lazy table, collected here; no new
+#' connection is opened). Columns per probe 218_tr_age_schema_20261209.md: TR1 DATE_OF_BIRTH, TR2 BDATE,
+#' DEMOGRAPHIC BIRTH_DATE. A missing registry table is skipped.
+hl_dx_dob_conflict_records <- function(get_tbl = get_pcornet_table) {
+  specs <- list(TUMOR_REGISTRY1 = "DATE_OF_BIRTH", TUMOR_REGISTRY2 = "BDATE")
+  dem <- dplyr::collect(dplyr::select(get_tbl("DEMOGRAPHIC"), dplyr::all_of(c("ID", "BIRTH_DATE"))))
+  recs <- lapply(names(specs), function(tb) {
+    t <- tryCatch(get_tbl(tb), error = function(e) NULL)
+    if (is.null(t)) return(NULL)
+    r <- dplyr::collect(dplyr::select(t, dplyr::all_of(c("ID", specs[[tb]]))))
+    age_tr_demo_dob_records(r$ID, rep(tb, nrow(r)), r[[specs[[tb]]]], dem$ID, dem$BIRTH_DATE)
+  })
+  recs <- recs[!vapply(recs, is.null, logical(1))]
+  if (length(recs) == 0L) return(age_tr_demo_dob_records(character(), character(), character(), character(), character()))
+  do.call(rbind, recs)
 }

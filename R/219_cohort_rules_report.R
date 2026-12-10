@@ -6,7 +6,8 @@
 # Outputs
 #   output/219_cohort_rules_<RUN_DATE>.xlsx   KEY sheet first; counts 1-10 -> "<11"; no patient IDs.
 #       Sheets: KEY, derivation_sites, date_change_by_site, date_change_totals, earlier_date_basis,
-#               pre_window_dates, nhl_decision, dx04_guard, waterfall_old_new, waterfall_nhl_exclude
+#               pre_window_dates, nhl_decision, dx04_guard, waterfall_old_new, waterfall_nhl_exclude,
+#               dob_conflict_switch (proposed rule: confirmed dates that change when tr_demo_dob_conflict patients use the first HL code date)
 #       Complementary suppression (utils_complementary_suppression.R): within a table only; hidden-by-derivation cells print "suppressed"; totals of 11+ print.
 #
 # Compares OLD (HL date = earlier of DIAGNOSIS HL date and earliest TR DATE_OF_DIAGNOSIS of any
@@ -86,6 +87,8 @@ first_enc <- get_pcornet_table("ENCOUNTER") |> select(all_of(c(C_ID, C_ADMIT))) 
   group_by(ID) |> summarise(first_enc = min(ADMIT_DATE, na.rm = TRUE)) |> collect()
 first_enc <- first_enc |> mutate(ID = as.character(ID), first_enc = as.Date(first_enc))
 tr_raw <- get_pcornet_table("TUMOR_REGISTRY_ALL") |> select(any_of(TR_COLS)) |> collect()
+# registry vs DEMOGRAPHIC birth year (TR1 DATE_OF_BIRTH, TR2 recovered birth year; probe 218_tr_age_schema_20261209.md)
+dob_rec <- hl_dx_dob_conflict_records()
 close_pcornet_con()
 
 ids_demog <- unique(as.character(demog$ID))
@@ -152,8 +155,35 @@ message(glue("  DX-04 neither-HL-nor-NHL (new lists) {g4_nei[1]}: in cohort {g4_
 
 # ---- DX-02: date old vs new -------------------------------------------------------------------
 tr_rec <- hl_dx_tr_records(tr_raw, sentinel_cutoff = SENTINEL_CUTOFF)
-res <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology, decisions = decisions, rule = "new")
+dob_conf_ids <- age_tr_demo_dob_conflict_ids(dob_rec)
+res <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology, decisions = decisions, rule = "new",
+                          dob_conflict_ids = dob_conf_ids, dob_conflict_switch = HL_DX_DOB_CONFLICT_SWITCH)
 res_c <- res |> filter(ID %in% sw_inc$ids)
+
+# ---- proposed rule: tr_demo_dob_conflict switch (pending team confirmation) ---------------------------
+# Confirmed dates with the switch off vs on, both computed here regardless of the config value.
+res_sw_off <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology, decisions = decisions, rule = "new",
+                                 dob_conflict_ids = dob_conf_ids, dob_conflict_switch = FALSE) |> filter(ID %in% sw_inc$ids)
+res_sw_on  <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology, decisions = decisions, rule = "new",
+                                 dob_conflict_ids = dob_conf_ids, dob_conflict_switch = TRUE) |> filter(ID %in% sw_inc$ids)
+stopifnot(identical(res_sw_off$ID, res_sw_on$ID))
+sw_cls <- hl_dx_date_change_class(data.frame(ID = res_sw_off$ID, date_old = res_sw_off$date_new, date_new = res_sw_on$date_new))
+n_flag_all <- length(dob_conf_ids); n_flag_coh <- sum(res_sw_on$ID %in% dob_conf_ids)
+n_sw_changed <- sum(!sw_cls$direction %in% c("unchanged", "no_date"))
+sw_dir <- table(factor(sw_cls$direction[!sw_cls$direction %in% c("unchanged", "no_date")],
+                       levels = c("earlier", "later", "gained", "lost")))
+dob_conf_counts <- age_tr_demo_dob_conflict_counts(dob_rec)
+dob_sw_tbl <- bind_rows(
+  tibble(item = "patients flagged tr_demo_dob_conflict (all)", n = n_flag_all, n_display = fmt_sup(n_flag_all)),
+  tibble(item = "  of which in the cohort (NHL include)", n = n_flag_coh, n_display = fmt_sup(n_flag_coh)),
+  tibble(item = "cohort patients whose confirmed date changes with the switch on", n = n_sw_changed, n_display = fmt_sup(n_sw_changed)),
+  tibble(item = paste0("  direction: ", names(sw_dir)), n = as.integer(sw_dir),
+         n_display = suppress_cells_complementary(as.integer(sw_dir))))
+message(glue("  dob-conflict switch (config {HL_DX_DOB_CONFLICT_SWITCH}): flagged {fmt_sup(n_flag_all)}, in cohort {fmt_sup(n_flag_coh)}; ",
+             "confirmed dates change {fmt_sup(n_sw_changed)} ({paste(names(sw_dir), dob_sw_tbl$n_display[-(1:3)], sep='=', collapse='; ')})"))
+for (i in seq_len(nrow(dob_conf_counts)))
+  message(glue("  dob-conflict {dob_conf_counts$table[i]}: compared {dob_conf_counts$records_compared_display[i]}; ",
+               "conflict {dob_conf_counts$records_conflict_display[i]}; patients {dob_conf_counts$patients_conflict_display[i]}"))
 chg <- hl_dx_date_change_by_site(res_c, site_map)
 wf_inc <- hl_dx_cohort_date_waterfall(cohort_old, sw_inc$ids, res, site_map)
 tot_dir <- hl_dx_direction_totals(res_c, site_map)
@@ -231,8 +261,8 @@ key <- tibble(
             glue("{basename(p_gantt)}; pinned = {pins$gantt$pinned}"),
             "see 219-01-SUMMARY.md, Assumptions (headless run)"))
 key <- bind_rows(key, tibble(
-  item = c("HL_DX_PRE_WINDOW", "HL_DX_STUDY_START", "first encounter", "complementary suppression"),
-  value = c(HL_DX_PRE_WINDOW, as.character(HL_DX_STUDY_START),
+  item = c("HL_DX_DOB_CONFLICT_SWITCH", "HL_DX_PRE_WINDOW", "HL_DX_STUDY_START", "first encounter", "complementary suppression"),
+  value = c(paste0(HL_DX_DOB_CONFLICT_SWITCH, " (proposed rule, pending team confirmation; sheet dob_conflict_switch)"), HL_DX_PRE_WINDOW, as.character(HL_DX_STUDY_START),
             glue("ENCOUNTER min(ADMIT_DATE) per ID, dates before {HL_DX_ENC_SENTINEL_CUTOFF} excluded"),
             "within a by-site table a row or column with exactly one small cell also hides its next-smallest cell ('suppressed'); row/column and overall totals print; NHL exclude total 'suppressed' when removed count is 1-10 (R/utils/utils_complementary_suppression.R)")))
 sheets <- list(KEY = key, derivation_sites = sites_tbl,
@@ -248,7 +278,10 @@ sheets <- list(KEY = key, derivation_sites = sites_tbl,
                           "neither HL nor NHL in TR (new lists)", "  in cohort", "  meet rule A",
                           "rule A holds for every DEMOGRAPHIC patient"),
                  value = c(g4_chemo, g4_nei, as.character(rule_a_all_demog))),
-               waterfall_old_new = wide(wf_inc), waterfall_nhl_exclude = wide(wf_exc))
+               waterfall_old_new = wide(wf_inc), waterfall_nhl_exclude = wide(wf_exc),
+               dob_conflict_switch = bind_rows(
+                 tibble(item = "PROPOSED RULE, pending team confirmation", n_patients = ""),
+                 dob_sw_tbl |> transmute(item, n_patients = n_display)))
 dir.create(here::here("output"), showWarnings = FALSE)
 out_xlsx <- here::here("output", glue("219_cohort_rules_{RUN_DATE}.xlsx"))
 wb <- openxlsx::createWorkbook()

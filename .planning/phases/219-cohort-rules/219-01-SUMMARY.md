@@ -132,3 +132,23 @@ source("R/47_cancer_summary_refined.R", local = new.env(parent = globalenv()))  
 source("R/219_cohort_rules_report.R", local = new.env(parent = globalenv()))
 ```
 Paste back: the `cohort old ...` and `dates:` lines (expect 9,179 / `changed 402; earlier=222; later=180; unchanged=8,777`, exclude total as number or `suppressed`), and `waterfall (NHL include) dates_changed: ALL`.
+
+## Addition 2026-12-10: tr_demo_dob_conflict switch for the confirmed HL date (PROPOSED RULE, pending team confirmation)
+- Config `HL_DX_DOB_CONFLICT_SWITCH` (env `R219_DOB_CONFLICT`, `on` default / `off`) in `R/00_config.R`.
+- `resolve_hl_dx_date()` (`R/utils/utils_hl_dx_date.R`) takes `dob_conflict_ids` and `dob_conflict_switch`. With the switch on, a flagged patient who would take a registry date uses the first HL diagnosis-code date instead; new path label `dob_conflict_first_code`. EMM `first_code` keeps path `emm_first_code`; EMM `both` is overridden by the flag. Rule `old` ignores the switch. The patient stays in the cohort (membership code untouched; 7-day logic and D-201-04 untouched).
+- `hl_dx_dob_conflict_records()` collects TR1 DATE_OF_BIRTH, TR2 BDATE and DEMOGRAPHIC BIRTH_DATE through `get_pcornet_table()` (no new connection). Wired into `R/47`, `R/02` and `R/219`.
+- `R/219_cohort_rules_report.R`: new sheet `dob_conflict_switch` (patients flagged, in cohort, confirmed dates that change with the switch on vs off, by direction; `<11` suppression, totals print) and console lines `dob-conflict ...`; KEY lists the switch and its status.
+- Tests: `tests/testthat/test-219-dob-conflict-switch.R` (on, off, NULL ids, EMM first_code and both, no registry date, no code date, old rule, change class, default on).
+- Status: proposed rule. Because the default is on, R/47 and R/02 will use it at the next rerun (Phase 220); set `R219_DOB_CONFLICT=off` to reproduce the confirmed-date results from before this addition.
+
+### Assumptions (headless run, addition)
+- A flagged patient with no registry HL record date is not re-routed (same date either way, path stays `code_first`).
+- A flagged patient with a registry date but no HL code date gets no date and stays listed (path `none`), same as the existing `first_code` behaviour.
+- Dates compared in R/219 are for the NHL-include cohort.
+
+### PENDING HIPERGATOR (addition)
+```r
+# module load R/4.5; R --no-save   (repo root; sync first)
+source("R/219_cohort_rules_report.R", local = new.env(parent = globalenv()))
+```
+- Paste back the `dob-conflict switch` line and the three `dob-conflict TUMOR_REGISTRY...` lines (about 5 lines total), and the sheet `dob_conflict_switch` rows.

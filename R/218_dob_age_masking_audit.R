@@ -83,7 +83,7 @@ dem$dem_unmasked <- !is.na(dem$dem_year) & dem$dem_year != AGE_MASK_YEAR
 # TR2/TR3 BDATE is a birth YEAR ingested as a spreadsheet day count (R/utils/utils_dates.R:114-119).
 # It is never used as a date: age_tr_birth_year() recovers the year; registry age comes from DXAGE.
 TR_BDATE_TABLES <- c("TUMOR_REGISTRY2", "TUMOR_REGISTRY3")
-tr_rows <- list(); tr_cnt <- list(); bd_cnt <- list(); age_sources <- character(0)
+tr_rows <- list(); dob_recs <- list(); tr_cnt <- list(); bd_cnt <- list(); age_sources <- character(0)
 for (tb in names(TR_SPECS)) {
   s <- TR_SPECS[[tb]]
   is_bd <- tb %in% TR_BDATE_TABLES
@@ -127,10 +127,14 @@ for (tb in names(TR_SPECS)) {
     age_200 = nid(d$ID, d$age == AGE_TR_CODE_OVER89), age_999 = nid(d$ID, d$age == AGE_TR_CODE_MISSING),
     age_na = nid(d$ID, is.na(d$age)), age_valid_false = nid(d$ID, d$age_ok == FALSE),
     age_other_over89 = nid(d$ID, d$age > 89 & !d$age %in% c(AGE_TR_CODE_OVER89, AGE_TR_CODE_MISSING)),
+    age_negative = nid(d$ID, d$age < 0),
+    age_implausible_gt120 = nid(d$ID, d$age > AGE_TR_MAX_PLAUSIBLE & !d$age %in% c(AGE_TR_CODE_OVER89, AGE_TR_CODE_MISSING)),
     dob_age_over89 = if (is_bd) NA_integer_ else nid(d$ID, over),
     dob_age_over89_and_masked = if (is_bd) NA_integer_ else nid(d$ID, over & d$masked),
     dob_age_over89_unmasked = if (is_bd) NA_integer_ else nid(d$ID, over & !d$masked))
   tr_rows[[tb]] <- d[, c("ID", "age", "dx")]
+  # Proposed rule (pending team confirmation): registry vs DEMOGRAPHIC birth-year conflict; TR3 skipped.
+  dob_recs[[tb]] <- age_tr_demo_dob_records(d$ID, rep(tb, nrow(d)), d$dob, dem$ID, dem$dob)
   if (is_bd) {
     b <- bd_cnt[[tb]]
     message(glue("  {tb} BDATE day-count test: rows {age_fmt_n(b$rows)}; stored-date year 1905 {age_fmt_n(b$rows_year_of_stored_date_1905)}; ",
@@ -149,6 +153,17 @@ for (tb in names(TR_SPECS)) {
                  "DOB-derived age >89 {age_fmt_n(tr_cnt[[tb]]$dob_age_over89)} (masked DOB {age_fmt_n(tr_cnt[[tb]]$dob_age_over89_and_masked)})"))
   }
 }
+# tr_demo_dob_conflict: registry birth year vs DEMOGRAPHIC birth year differs by more than one year.
+dob_rec <- do.call(rbind, dob_recs)
+conf_cnt <- age_tr_demo_dob_conflict_counts(dob_rec)
+conf_out <- conf_cnt[, c("table", "records_compared_display", "records_conflict_display", "patients_conflict_display")]
+names(conf_out) <- c("table", "records_compared", "records_conflict", "patients_flagged")
+conf_out <- rbind(conf_out, data.frame(table = "TUMOR_REGISTRY3", records_compared = "skipped",
+                                       records_conflict = "skipped", patients_flagged = "skipped"))
+for (i in seq_len(nrow(conf_cnt)))
+  message(glue("  tr_demo_dob_conflict {conf_cnt$table[i]}: compared {conf_cnt$records_compared_display[i]}; ",
+               "conflict {conf_cnt$records_conflict_display[i]}; patients {conf_cnt$patients_conflict_display[i]}"))
+sheets$tr_demo_dob_conflict <- conf_out
 # Assertion (AGE-01 fix): no registry age anywhere in this script comes from TR2/TR3 BDATE.
 for (tb in names(age_sources)) age_assert_no_tr_bdate_age(tb, age_sources[[tb]])
 message("  assertion passed: no age computed from TR2/TR3 BDATE as a date (registry age = DXAGE, 200 / 999 rules)")
@@ -224,6 +239,8 @@ sheets$AGE01_notes <- data.frame(note = c(
   "TR DOB mask counts per table: sheet tr_masks (TR1 DATE_OF_BIRTH real date; TR2/TR3 BDATE are not read as dates).",
   "AGE-01 RESOLVED, two causes of implausible ages: (1) the 1900 mask in DEMOGRAPHIC.BIRTH_DATE (207 cohort patients, raw maximum age 124); (2) TUMOR_REGISTRY2.BDATE is a birth year ingested as a spreadsheet day count (stored as year 1905), so DOB-derived TR2 ages (348 of 353 patients above 89, none masked) were an artifact.",
   "TR2/TR3 BDATE: birth year = days since 1899-12-30 (sheet tr_bdate_daycount); recovered 1900 = mask. Registry age uses DXAGE (200 = >89, 999 = missing). Ingest line: R/utils/utils_dates.R:114-119, called from R/01_load_pcornet.R:517-521; ingest unchanged (follow-up: store integer BIRTH_YEAR).",
+  "PROPOSED RULE (pending team confirmation): tr_demo_dob_conflict = a TR1 (DATE_OF_BIRTH year) or TR2 (BDATE recovered year) birth year more than one year from the unmasked DEMOGRAPHIC birth year; TR3 and masked years skipped. Counts in sheet tr_demo_dob_conflict. R/219 reports how many confirmed HL dates change when flagged patients use the first HL diagnosis-code date (HL_DX_DOB_CONFLICT_SWITCH).",
+  "Registry age cleaning: a negative registry age, and an age above 120 other than 200 and 999, is treated as missing (columns age_negative, age_implausible_gt120 in tr_masks).",
   "Limitation: for patients with a masked birth date and no valid registry age, 'above 89 at diagnosis' is an assumption, because the mask is based on age at report creation, not age at diagnosis."))
 sheets$KEY <- rbind(sheets$KEY, data.frame(
   Field = c("cohort_rds", "cohort_rds pinned", "gantt_csv", "gantt_csv pinned",

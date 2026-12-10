@@ -113,7 +113,8 @@ test_that("no R script outside the ingest, probes and R/218 reads BDATE", {
   fs <- list.files(root, pattern = "[.]R$", full.names = TRUE, recursive = TRUE)
   fs <- fs[!grepl("[.]planning|worktrees", fs)]
   allowed <- c("01_load_pcornet.R", "90_diagnostics.R", "91_data_quality_summary.R",
-               "utils_schema_probe.R", "utils_age_masking.R", "218_dob_age_masking_audit.R")
+               "utils_schema_probe.R", "utils_age_masking.R", "218_dob_age_masking_audit.R",
+               "utils_hl_dx_date.R")   # utils_hl_dx_date.R: dob-conflict loader passes BDATE to age_tr_birth_year() only
   hit <- vapply(fs, function(f) any(grepl("BDATE", readLines(f, warn = FALSE), fixed = TRUE)), logical(1))
   expect_equal(sort(setdiff(basename(fs[hit]), allowed)), character(0))
 })

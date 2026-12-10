@@ -4777,6 +4777,16 @@ HL_DX_DATE_RULE <- tolower(Sys.getenv("R219_HL_DX_DATE_RULE", "new"))
 stopifnot(HL_DX_DATE_RULE %in% c("new", "old"))
 TR_NHL_DECISION <- tolower(Sys.getenv("R219_NHL_DECISION", "include"))
 stopifnot(TR_NHL_DECISION %in% c("include", "exclude"))
+# HL_DX_DOB_CONFLICT_SWITCH (env R219_DOB_CONFLICT, "on" default / "off"): PROPOSED RULE, pending team
+#   confirmation. "on": a patient flagged tr_demo_dob_conflict (a TR1 / TR2 birth year more than one year
+#   from the unmasked DEMOGRAPHIC birth year; TR3 and masked years skipped) does not take a registry
+#   diagnosis date; the first HL diagnosis-code date is used (path dob_conflict_first_code). The patient
+#   stays in the cohort. "off": registry dates as before. See resolve_hl_dx_date(), utils_age_masking.R.
+HL_DX_DOB_CONFLICT_SWITCH <- {
+  v <- tolower(Sys.getenv("R219_DOB_CONFLICT", "on"))
+  stopifnot(v %in% c("on", "off"))
+  v == "on"
+}
 # HL_DX_PRE_WINDOW (env R219_PRE_WINDOW): "separate" (default) keeps the manual's date rule unchanged and
 # reports, in R/219, the patients whose confirmed HL date is before HL_DX_STUDY_START (bands in years) and
 # before their first encounter in the data, old rule and new rule side by side. "off" skips that sheet.
