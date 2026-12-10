@@ -157,7 +157,9 @@ test_that("no R script outside the ingest, probes and R/218 reads BDATE", {
   fs <- fs[!grepl("[.]planning|worktrees", fs)]
   allowed <- c("01_load_pcornet.R", "90_diagnostics.R", "91_data_quality_summary.R",
                "utils_schema_probe.R", "utils_age_masking.R", "218_dob_age_masking_audit.R",
-               "utils_hl_dx_date.R")   # utils_hl_dx_date.R: dob-conflict loader passes BDATE to age_tr_birth_year() only
+               "utils_hl_dx_date.R",   # utils_hl_dx_date.R: dob-conflict loader passes BDATE to age_tr_birth_year() only
+               # Phase 218.1: the DOB discrepancy table compares registry birth years; BDATE is read as a year only
+               "218_1_dob_discrepancy_table.R", "utils_dob_discrepancy.R")
   hit <- vapply(fs, function(f) any(grepl("BDATE", readLines(f, warn = FALSE), fixed = TRUE)), logical(1))
   expect_equal(sort(setdiff(basename(fs[hit]), allowed)), character(0))
 })

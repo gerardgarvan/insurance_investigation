@@ -8682,6 +8682,51 @@ check("DX-02: one helper resolve_hl_dx_date() used by R/47 and R/02 behind HL_DX
             ICD_CODES$tr_hl_histology)
           r219$date_new == as.Date("2015-06-01") && r219$date_old == as.Date("2014-01-01") })
 
+# Phase 218.1: DOB discrepancy and negative-age table (SKIP cleanly when the outputs are absent)
+p2181_s <- p213_rd("R/218_1_dob_discrepancy_table.R")
+p2181_u <- p213_rd("R/utils/utils_dob_discrepancy.R")
+check("Phase 218.1: R/218_1 and utils_dob_discrepancy.R parse; script calls the Phase 218 / 219 helpers (no re-derivation)",
+      nzchar(p2181_s) && nzchar(p2181_u) && !inherits(try(parse(text = p2181_s), silent = TRUE), "try-error") &&
+        !inherits(try(parse(text = p2181_u), silent = TRUE), "try-error") &&
+        all(vapply(c("age_tr_demo_dob_records(", "age_tr_demo_dob_conflict_ids(", "resolve_hl_dx_date(", "hl_dx_tr_records("),
+                   function(f) grepl(f, p2181_s, fixed = TRUE), logical(1))) &&
+        grepl("age_tr_birth_year(", p2181_u, fixed = TRUE) && grepl("age_suppress_block(", p2181_u, fixed = TRUE))
+p2181_pick <- function(dir, pat) {   # file name carries the run date; newest name last
+  f <- sort(list.files(dir, pattern = pat, full.names = TRUE)); if (length(f)) f[length(f)] else NA_character_
+}
+p2181_int <- Sys.getenv("R2181_INTERNAL_XLSX", p2181_pick("output/internal", "^dob_discrepancy_table_[0-9]{8}[.]xlsx$"))
+p2181_sum <- Sys.getenv("R2181_SUMMARY_XLSX", p2181_pick("output", "^218_1_dob_discrepancy_summary_[0-9]{8}[.]xlsx$"))
+if (is.na(p2181_int) || !file.exists(p2181_int) || !requireNamespace("openxlsx", quietly = TRUE)) {
+  skip_check("Phase 218.1 internal workbook (sheets; conflict count; masked patients)", "local / no output")
+} else {
+  p2181_sh <- openxlsx::getSheetNames(p2181_int)
+  check("Phase 218.1: internal workbook has KEY first and sheets Patients_wide, DOB_long, DxDate_long",
+        identical(p2181_sh, c("KEY", "Patients_wide", "DOB_long", "DxDate_long")))
+  p2181_w <- openxlsx::read.xlsx(p2181_int, sheet = "Patients_wide")
+  p2181_n <- sum(as.logical(p2181_w$p218_conflict), na.rm = TRUE)
+  p2181_aud <- p2181_pick("output/internal", "^age_masking_audit_[0-9]{8}[.]xlsx$")
+  p2181_ref <- if (!is.na(p2181_aud) && "tr_demo_dob_conflict" %in% openxlsx::getSheetNames(p2181_aud)) {
+    cf <- openxlsx::read.xlsx(p2181_aud, sheet = "tr_demo_dob_conflict")
+    suppressWarnings(as.integer(gsub(",", "", cf$patients_flagged[grepl("^ANY", cf$table)])))
+  } else 11L
+  check("Phase 218.1: patients flagged with the Phase 218 birth-year conflict (DEMOGRAPHIC vs TR1/TR2, gap > 1 year) equal the Phase 218 count",
+        length(p2181_ref) == 1L && !is.na(p2181_ref) && p2181_n == p2181_ref)
+  check("Phase 218.1: birth_year_diff_gt1 patients are at least the Phase 218 conflict patients",
+        sum(as.logical(p2181_w$birth_year_diff_gt1), na.rm = TRUE) >= p2181_n)
+  p2181_txt <- paste(p2181_w$largest_diff_source_pair, p2181_w$negative_age_pairs)
+  check("Phase 218.1: no masked-1900 DEMOGRAPHIC birth date appears in any discrepancy or negative-age pair",
+        !any(as.logical(p2181_w$dob_masked_1900) & grepl("DEMOGRAPHIC", p2181_txt, fixed = TRUE), na.rm = TRUE))
+}
+if (is.na(p2181_sum) || !file.exists(p2181_sum) || !requireNamespace("openxlsx", quietly = TRUE)) {
+  skip_check("Phase 218.1 aggregate workbook (KEY first; no value 1-10)", "local / no output")
+} else {
+  p2181_as <- openxlsx::getSheetNames(p2181_sum)
+  p2181_cells <- unlist(lapply(p2181_as, function(sh) unlist(openxlsx::read.xlsx(p2181_sum, sheet = sh, colNames = FALSE))))
+  p2181_num <- suppressWarnings(as.numeric(gsub(",", "", p2181_cells)))
+  check("Phase 218.1: aggregate workbook has KEY first and no displayed value between 1 and 10",
+        identical(p2181_as[1], "KEY") && !any(!is.na(p2181_num) & p2181_num >= 1 & p2181_num <= 10))
+}
+
 # ==============================================================================
 # SECTION 16: SUMMARY ----
 # ==============================================================================
@@ -8843,6 +8888,7 @@ message("  * AUTOIMMUNE-FLAG-192.2: R/88 validates Phase 192.2 ICD-9 codes + aut
 message("  * IMMUNE-FLAG-199: R/88 validates Phase 199 immune_flag / ever_brentuximab / immune_flag_dx columns 24-26 in gantt_episodes_180.csv; config keys, is_autoimmune_code() with IMMUNE_FLAG_DX_CODES, and drug token checks (Section 15bc)")
 message("  * IMMUNE-FLAG-200: Phase 200 15bc additions — [f-autoimmune] immune_flag implies has_autoimmune_dx; [g] one-directional brentuximab token check; [5a] no RXNORM_CUI guard / get_chemo_hits used; [5b] immuno_ma_codes vitamin exclusion; [5c] J8610 + Q5115/Q5119/Q5123 in chemo_hcpcs with MEDICATION_LOOKUP names")
 message("  * TR-VAL-202: Phase 202 tumor-registry treatment sensitivity — script exists, workbook KEY leftmost, expected sheets (KEY/A_sensitivity/B_date_diff/C_by_source/D_by_year/E_coverage_window/PPV_reverse/QC), renamed tiers + not-captured split present, suppression '<11' applied (Section 15be)")
+message("  * DOB-218.1: R/88 validates Phase 218.1 DOB discrepancy table: script reuses Phase 218/219 helpers; internal workbook sheets, Phase 218 conflict count reproduced, no masked DEMOGRAPHIC value in a flag, aggregate workbook has no 1-10 value (Section 15bj; output checks SKIP locally)")
 message("  * SMOKE-207-01: W-RAD R/207, W-NOTX R/208, W-COMBO assign_lot cross-type merge + R205_LOT_ONLY: structural checks (Section 15bi, 11 checks)")
 
 if (failed > 0) {

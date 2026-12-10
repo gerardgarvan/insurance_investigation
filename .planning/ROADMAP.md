@@ -1256,6 +1256,7 @@ Plans:
 - [ ] **Phase 216: AM Rule Audit and Task Extraction** -- read-only audit of AM-R01..R19, `am_conformance` workbook (AUDIT-01..04). First priority.
 - [ ] **Phase 217: TR Histology Classification** -- 96573 and 9650-9667 fixes, code-level table, 129 neither-HL-nor-NHL mapping, recomputed flags (TR-01..06)
 - [ ] **Phase 218: DOB Source and >89 Age Masking** -- DEMOGRAPHIC.BIRTH_DATE single source, dob_masked, age category, D-AGE-1 switch (AGE-01..06)
+- [ ] **Phase 218.1: DOB Discrepancy and Negative-Age Table** (INSERTED) -- patient list with all DOB sources and diagnosis dates; aggregate counts by source pair and level
 - [ ] **Phase 219: Cohort Rules** -- HL date when HL+NHL, TR-HL never excluded, chemo-path guard, old-vs-new waterfall (DX-01..05)
 - [ ] **Phase 220: Rerun Chain and Hand-off Files for AC** -- backup, HiPerGator rerun, R/88, AC flags and cover note (CHAIN-01, HAND-01..04)
 - [ ] **Phase 221: AM Write-back and Registration** -- AM text docx, decision log, REFERENCE_MANUAL regeneration, script registration (DOC-01..04)
@@ -1294,6 +1295,14 @@ Plans:
   3. Age category with ">89"; assertion that no derived numeric age exceeds 89; 200 -> ">89", 999 -> missing
   4. Option (a) of D-AGE-1 behind a config switch with (b) available; affected-patient count reported
 **Plans**: 1 plan (218-01 incomplete: helpers/tests done; TR probe and rewiring pending)
+
+### Phase 218.1: DOB Discrepancy and Negative-Age Table (INSERTED, AM Domain: Date of Birth)
+**Goal**: Count and list DOB discrepancies between sources and negative ages at diagnosis.
+**Depends on**: Phase 218, 219 helpers
+**Success Criteria**:
+  1. `birth_year_diff_gt1` (DEMOGRAPHIC vs TR1/TR2) reproduces the Phase 218 conflict count or the script stops
+  2. Internal patient-level workbook and suppressed aggregate workbook written
+**Plans**: 1 plan (218.1-01 incomplete: PENDING HIPERGATOR)
 
 ### Phase 219: Cohort Rules (brief Phase D)
 **Goal**: TR reclassification and HL date rule applied without excluding any TR HL patient.
@@ -1335,6 +1344,7 @@ Plans:
 | 216. AM Rule Audit | 0/? | Not planned | - |
 | 217. TR Histology Classification | 0/? | Not planned | - |
 | 218. DOB and >89 Masking | 0/? | Not planned | - |
+| 218.1 DOB Discrepancy Table | 0/1 | Local done, pending HiPerGator | - |
 | 219. Cohort Rules | 0/? | Not planned | - |
 | 220. Rerun Chain + AC Hand-off | 0/? | Not planned | - |
 | 221. AM Write-back | 0/? | Not planned | - |

@@ -85,3 +85,7 @@ adi-download*.zip
 # R/.planning/ -- stale parallel planning tree created when GSD was launched from R/
 # (archived to root .planning/ in Phase 177 session; guard against future mis-launches)
 R/.planning/
+
+# Patient-level internal outputs (PHI; stay on /blue)
+output/internal/*
+!output/internal/.gitkeep
