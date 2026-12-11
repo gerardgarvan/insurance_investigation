@@ -275,3 +275,5 @@ Phase 197 — **COMPLETE 2026-11-12** (commit 7d76eed). All HiPerGator verificat
 ## v3.17 Status (2026-12-11)
 
 Milestone v3.17 (Decision support: insurance tiers and ADI fallback, D07 to D10) created headless from `.planning/prompts/MILESTONE_decision_support_d07_d10.md`. Brief phases A-C = roadmap phases 222-224 (highest existing phase was 221; inserted 218.1, 219.2, 219.3 not renumbered). No phase planned or executed. v3.16 requirements archived to milestones/v3.16-REQUIREMENTS.md (v3.16 remains active). Assumptions (headless run): next version = v3.17; REQUIREMENTS.md replaced per the v3.16 convention; ROADMAP hand-edited (no gsd-tools parse attempted); requirement IDs kept verbatim, so DOC-01/02 repeat v3.16 IDs in a different milestone.
+
+- Phase 222 (insurance scenarios D07-D09): plan 222-01 INCOMPLETE. Code, tests, R/88 checks and SCRIPT_INDEX done locally (2026-12-11); waiting on the HiPerGator run of `R/222_insurance_decision_scenarios.R` (S0 reproduction and decision-sheet numbers). Steps in `.planning/phases/222-insurance-scenarios-d07-d09/222-01-SUMMARY.md`.

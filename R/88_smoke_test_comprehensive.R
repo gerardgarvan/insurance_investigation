@@ -8843,6 +8843,46 @@ if (is.na(p2181_sum) || !file.exists(p2181_sum) || !requireNamespace("openxlsx",
         identical(p2181_as[1], "KEY") && !any(!is.na(p2181_num) & p2181_num >= 1 & p2181_num <= 10))
 }
 
+# Phase 222: insurance decision scenarios D07-D09 (SKIP cleanly when the output is absent)
+p222_s <- p213_rd("R/222_insurance_decision_scenarios.R")
+p222_u <- p213_rd("R/utils/utils_insurance_scenarios.R")
+check("Phase 222: R/222 and utils_insurance_scenarios.R parse; script reuses classify_payer_tier_dt via ins_classify and the project suppression helpers",
+      nzchar(p222_s) && nzchar(p222_u) && !inherits(try(parse(text = p222_s), silent = TRUE), "try-error") &&
+        !inherits(try(parse(text = p222_u), silent = TRUE), "try-error") &&
+        grepl("classify_payer_tier_dt(", p222_u, fixed = TRUE) && grepl("ins_classify(", p222_s, fixed = TRUE) &&
+        grepl("suppress_table_complementary(", p222_s, fixed = TRUE) && grepl("supp_cell(", p222_s, fixed = TRUE))
+check("Phase 222: classify_payer_tier and classify_payer_tier_dt take amc_lookup (default AMC_PAYER_LOOKUP) and category_recode (default NULL)",
+      all(vapply(list(classify_payer_tier, classify_payer_tier_dt), function(f) {
+        fm <- formals(f)
+        identical(fm$amc_lookup, quote(AMC_PAYER_LOOKUP)) && is.null(fm$category_recode) && "category_recode" %in% names(fm)
+      }, logical(1))))
+check("Phase 222: script is read-only (no CSV/RDS write, no edit of the mapping constants, open/close pair, KEY first, stops when S0 differs)",
+      !grepl("write_csv|write.csv|saveRDS|dbWriteTable", p222_s) &&
+        !grepl("AMC_PAYER_LOOKUP\\s*<<?-|TIER_MAPPING\\s*<<?-|PAYER_MAPPING\\s*<<?-", p222_s) &&
+        grepl("open_pcornet_con()", p222_s, fixed = TRUE) && grepl("close_pcornet_con()", p222_s, fixed = TRUE) &&
+        !grepl("dbDisconnect", p222_s, fixed = TRUE) && grepl('names(wb)[1] == "KEY"', p222_s, fixed = TRUE) &&
+        grepl("does not reproduce delivered", p222_s, fixed = TRUE))
+check("Phase 222: workbook sheets named in the script (KEY, INS01_inventory, INS02_hierarchy, INS03_scenarios, INS04_effect, D07, D08, D09, QC) and unit test file present",
+      all(vapply(c("KEY", "INS01_inventory", "INS02_hierarchy", "INS03_scenarios", "INS04_effect", "D07", "D08", "D09", "QC"),
+                 function(n) grepl(paste0('"', n, '"'), p222_s, fixed = TRUE), logical(1))) &&
+        file.exists(file.path("tests", "testthat", "test-222-insurance-scenarios.R")))
+p222_f <- local({ f <- sort(list.files("output", pattern = "^222_insurance_decision_scenarios_[0-9]{8}[.]xlsx$", full.names = TRUE)); if (length(f)) f[length(f)] else NA_character_ })
+if (is.na(p222_f) || !requireNamespace("openxlsx", quietly = TRUE)) {
+  skip_check("Phase 222 workbook (KEY first; S0 reproduced; no value 1-10 in decision sheets)", "local / no output")
+} else {
+  p222_sh <- openxlsx::getSheetNames(p222_f)
+  p222_qc <- openxlsx::read.xlsx(p222_f, sheet = "QC")
+  p222_cells <- unlist(lapply(intersect(c("D07", "D08", "D09", "INS03_scenarios"), p222_sh),
+                              function(sh) unlist(openxlsx::read.xlsx(p222_f, sheet = sh, colNames = FALSE))))
+  p222_num <- suppressWarnings(as.numeric(gsub(",", "", p222_cells)))
+  check("Phase 222: workbook has KEY first and the three decision sheets",
+        identical(p222_sh[1], "KEY") && all(c("D07", "D08", "D09") %in% p222_sh))
+  check("Phase 222: QC sheet shows S0 reproduced against R/60 and hl_cohort.csv (every QC row PASS)",
+        nrow(p222_qc) >= 3L && all(grepl("^PASS", p222_qc$result)))
+  check("Phase 222: no displayed value between 1 and 10 on D07, D08, D09, INS03_scenarios",
+        !any(!is.na(p222_num) & p222_num >= 1 & p222_num <= 10))
+}
+
 # ==============================================================================
 # SECTION 16: SUMMARY ----
 # ==============================================================================
@@ -9005,6 +9045,7 @@ message("  * IMMUNE-FLAG-199: R/88 validates Phase 199 immune_flag / ever_brentu
 message("  * IMMUNE-FLAG-200: Phase 200 15bc additions — [f-autoimmune] immune_flag implies has_autoimmune_dx; [g] one-directional brentuximab token check; [5a] no RXNORM_CUI guard / get_chemo_hits used; [5b] immuno_ma_codes vitamin exclusion; [5c] J8610 + Q5115/Q5119/Q5123 in chemo_hcpcs with MEDICATION_LOOKUP names")
 message("  * TR-VAL-202: Phase 202 tumor-registry treatment sensitivity — script exists, workbook KEY leftmost, expected sheets (KEY/A_sensitivity/B_date_diff/C_by_source/D_by_year/E_coverage_window/PPV_reverse/QC), renamed tiers + not-captured split present, suppression '<11' applied (Section 15be)")
 message("  * DOB-218.1: R/88 validates Phase 218.1 DOB discrepancy table: script reuses Phase 218/219 helpers; internal workbook sheets, Phase 218 conflict count reproduced, no masked DEMOGRAPHIC value in a flag, aggregate workbook has no 1-10 value (Section 15bj; output checks SKIP locally)")
+message("  * INS-222: R/88 validates Phase 222 insurance decision scenarios (D07-D09): scripts parse, classify_payer_tier(_dt) accept amc_lookup/category_recode with unchanged defaults, read-only, sheet set; output checks (KEY first, S0 reproduced, no 1-10 value) SKIP locally")
 message("  * SMOKE-207-01: W-RAD R/207, W-NOTX R/208, W-COMBO assign_lot cross-type merge + R205_LOT_ONLY: structural checks (Section 15bi, 11 checks)")
 
 if (failed > 0) {

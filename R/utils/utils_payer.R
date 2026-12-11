@@ -149,13 +149,21 @@ field_match <- function(val1, val2) {
 #' @param flm_override Logical. If TRUE, override tier to "Medicaid" when
 #'   SOURCE == "FLM" (default FALSE). R/61 and R/62 use TRUE; R/60 uses FALSE
 #'   (handles FLM in same-day resolution).
+#' @param amc_lookup Named character vector code -> payer category. Defaults to
+#'   the global AMC_PAYER_LOOKUP, so existing callers are unchanged (Phase 222:
+#'   scenario analysis passes an alternative lookup; the global is never edited).
+#' @param category_recode NULL (default, no change) or a named character vector
+#'   old category -> new category, applied after lookup + prefix fallback and
+#'   before tier assignment (Phase 222). New categories must be names in TIER_MAPPING.
 #' @return Data frame with added columns: effective_payer, payer_category,
 #'   tier, tier_rank, and optionally dual_eligible
 #'
 #' @examples
 #' enc %>% classify_payer_tier(include_dual = TRUE, flm_override = FALSE)
 #'
-classify_payer_tier <- function(df, include_dual = TRUE, flm_override = FALSE) {
+classify_payer_tier <- function(df, include_dual = TRUE, flm_override = FALSE,
+                                amc_lookup = AMC_PAYER_LOOKUP,
+                                category_recode = NULL) {
   result <- df %>%
     mutate(
       PAYER_TYPE_PRIMARY = as.character(PAYER_TYPE_PRIMARY),
@@ -174,7 +182,7 @@ classify_payer_tier <- function(df, include_dual = TRUE, flm_override = FALSE) {
       ),
       # Map to AMC 8-category: direct lookup + prefix fallback
       payer_category = {
-        looked_up <- AMC_PAYER_LOOKUP[effective_payer]
+        looked_up <- amc_lookup[effective_payer]
         prefix_cat <- case_when(
           startsWith(effective_payer, "1") ~ "Medicare",
           startsWith(effective_payer, "2") ~ "Medicaid",
@@ -188,7 +196,13 @@ classify_payer_tier <- function(df, include_dual = TRUE, flm_override = FALSE) {
           TRUE ~ "Other"
         )
         result <- if_else(!is.na(looked_up), looked_up, prefix_cat)
-        if_else(is.na(effective_payer), "Missing", result)
+        result <- if_else(is.na(effective_payer), "Missing", result)
+        # Phase 222: optional category recode (scenario analysis); NULL = unchanged
+        if (!is.null(category_recode)) {
+          hit <- result %in% names(category_recode)
+          result[hit] <- unname(category_recode[result[hit]])
+        }
+        result
       },
       # Map to tier
       tier = CODE_TO_TIER(payer_category),
@@ -258,6 +272,8 @@ classify_payer_tier <- function(df, include_dual = TRUE, flm_override = FALSE) {
 #' @param flm_override Logical. If TRUE, override tier to "Medicaid" when
 #'   SOURCE == "FLM" (default FALSE). R/61 and R/62 use TRUE; R/60 uses FALSE
 #'   (handles FLM in same-day resolution).
+#' @param amc_lookup,category_recode See classify_payer_tier() (Phase 222); defaults
+#'   leave behaviour unchanged.
 #' @return tibble with added columns: effective_payer, payer_category,
 #'   tier, tier_rank, and optionally dual_eligible (same as dplyr version)
 #'
@@ -270,7 +286,9 @@ classify_payer_tier <- function(df, include_dual = TRUE, flm_override = FALSE) {
 #' @examples
 #' enc %>% classify_payer_tier_dt(include_dual = TRUE, flm_override = FALSE)
 #'
-classify_payer_tier_dt <- function(df, include_dual = TRUE, flm_override = FALSE) {
+classify_payer_tier_dt <- function(df, include_dual = TRUE, flm_override = FALSE,
+                                   amc_lookup = AMC_PAYER_LOOKUP,
+                                   category_recode = NULL) {
 
   # ==========================================================================
   # Step 1: Defensive copy (reference semantics defense)
@@ -311,8 +329,14 @@ classify_payer_tier_dt <- function(df, include_dual = TRUE, flm_override = FALSE
   # ==========================================================================
   # Update-join syntax: X[Y, on=, col := i.col] assigns payer_category from
   # the right table to matching rows in dt. Unmatched rows get NA (left join).
-  amc_lookup <- get_lookup_dt("AMC_PAYER_LOOKUP")
-  dt[amc_lookup, on = .(effective_payer = code), payer_category := i.payer_category]
+  # Phase 222: default (the global lookup) keeps the keyed LOOKUP_TABLES_DT path; an
+  # alternative lookup is turned into the same two-column table.
+  amc_lookup_dt <- if (identical(amc_lookup, AMC_PAYER_LOOKUP)) {
+    get_lookup_dt("AMC_PAYER_LOOKUP")
+  } else {
+    data.table::data.table(code = names(amc_lookup), payer_category = unname(amc_lookup))
+  }
+  dt[amc_lookup_dt, on = .(effective_payer = code), payer_category := i.payer_category]
 
   # ==========================================================================
   # Step 5: Prefix fallback for unmapped codes
@@ -336,6 +360,12 @@ classify_payer_tier_dt <- function(df, include_dual = TRUE, flm_override = FALSE
   # When effective_payer is NA (both primary and secondary invalid),
   # payer_category defaults to "Missing".
   dt[is.na(effective_payer), payer_category := "Missing"]
+
+  # Phase 222: optional category recode (scenario analysis); NULL = unchanged
+  if (!is.null(category_recode)) {
+    rc <- category_recode
+    dt[payer_category %in% names(rc), payer_category := unname(rc[payer_category])]
+  }
 
   # ==========================================================================
   # Step 7: Tier assignment via fcase (equivalent to CODE_TO_TIER)

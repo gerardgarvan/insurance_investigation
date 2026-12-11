@@ -1397,7 +1397,7 @@ Plans:
   1. Scenario S0 reproduces delivered payer/tier numbers exactly, or the script stops
   2. Workbook has KEY (leftmost, cohort N stated), inventory, hierarchy, scenario from-to, anchor, change, and decision sheets D07-D09; 1-10 shown `<11`
   3. No mapping constant or delivered output changed
-**Plans**: TBD (not yet planned)
+**Plans**: 1 plan (222-01): code complete locally; HiPerGator run PENDING (see 222-01-SUMMARY.md)
 
 ### Phase 223: ADI Fallback Comparison (D10) (brief Phase B)
 **Goal**: The team can see how far the 5-digit fallback reaches and how much the weighted average differs from the unweighted median in value and in ADI category.
