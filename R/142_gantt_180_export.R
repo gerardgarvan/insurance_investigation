@@ -376,14 +376,15 @@ if (file.exists(VALIDATED_DEATHS_RDS)) {
       filter(!is.na(DEATH_DATE)) %>%
       select(ID, DEATH_DATE, DEATH_SOURCE)
 
-    resolved_deaths <- resolve_death_date(death_raw_tbl, activity_for_death, grace_days = 30L)
+    resolved_deaths <- resolve_death_date(death_raw_tbl, activity_for_death,
+                                          treatment_tbl = load_last_treatment_dates(detail = detail, cutoff = CUTOFF_DATE))  # 219.3 D05 rule from config
   }, finally = {
     DBI::dbDisconnect(con_death, shutdown = TRUE)
   })
 
   n_raw      <- nrow(validated_deaths %>% filter(!is.na(DEATH_DATE)))
   n_resolved <- sum(!is.na(resolved_deaths$death_date_resolved))
-  message(glue("  Death dates: {n_raw} raw -> {n_resolved} credible (resolve_death_date grace=30)"))
+  message(glue("  Death dates: {n_raw} raw -> {n_resolved} credible (resolve_death_date, {DEATH_RULE_BASIS} basis, grace {DEATH_RULE_GRACE_DAYS}d)"))
   if (n_raw != n_resolved)
     message(glue("  {n_raw - n_resolved} implausible death date(s) excluded from 180d Gantt marker"))
 

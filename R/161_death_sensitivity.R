@@ -87,7 +87,7 @@ message("Written: output/161_death_sensitivity.csv")
 # ---------------------------------------------------------------------------
 # 6. Reproduction check: must equal 261 (diagnostic count, 2026-10-01)
 # ---------------------------------------------------------------------------
-resolved_n30 <- resolve_death_date(death_tbl, activity, grace_days = 30L)
+resolved_n30 <- resolve_death_date(death_tbl, activity, grace_days = 30L, basis = "any_activity", inclusive = FALSE)  # 219.3: Phase 161 reproduction
 repro_count  <- sum(resolved_n30$post_death_activity_days > 30L)
 message(sprintf(
   "Reproduction check (post_death_activity_days > 30): %d  [expected: 261]",

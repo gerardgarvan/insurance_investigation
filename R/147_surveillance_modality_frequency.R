@@ -260,7 +260,8 @@ death_rows <- tibble(
   DEATH_SOURCE = if ("DEATH_SOURCE" %in% names(death_raw)) death_raw$DEATH_SOURCE
                  else NA_character_)
 
-death_resolved <- resolve_death_date(death_rows, activity, grace_days = 30L)  # D1
+death_resolved <- resolve_death_date(death_rows, activity,
+                                  treatment_tbl = load_last_treatment_dates(cutoff = EXTRACT_CUTOFF))  # 219.3 D05 rule from config
 
 followup <- compute_followup(denominator, activity, death_resolved, EXTRACT_CUTOFF)
 

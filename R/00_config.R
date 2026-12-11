@@ -958,6 +958,32 @@ MTX_RTX_BOTH_DRUGS_RULE <- tolower(Sys.getenv("R2192_BOTH_RULE", "each"))
 stopifnot("MTX_RTX_BOTH_DRUGS_RULE must be 'each' or 'any' (env R2192_BOTH_RULE)" =
             MTX_RTX_BOTH_DRUGS_RULE %in% c("each", "any"))
 
+# Phase 219.3 (decision D05, GG 2026-12-11): death-date rule, Analytic Manual Domain: Death.
+# The death date is ignored (resolve_death_date() -> NA) when the BASIS date is 14 or more days
+# after the death date. Working assumptions, GG to confirm.
+#   DEATH_RULE_BASIS (env R2193_DEATH_BASIS): "last_treatment" (default; last treatment_date in the
+#     treatment episode detail for DEATH_RULE_TREATMENT_TYPES) or "any_activity" (Phase 161 basis:
+#     get_last_activity()$last_observed).
+#   DEATH_RULE_GRACE_DAYS (env R2193_DEATH_GRACE, default 14).
+#   DEATH_RULE_INCLUSIVE (env R2193_DEATH_INCLUSIVE, default TRUE): ignore when gap >= grace;
+#     FALSE: gap > grace. Phase 161 behaviour = any_activity, 30, FALSE.
+# DEATH_RULE_DETAIL_RDS (env R2193_DETAIL_RDS): pinned treatment detail input (the Gantt's 180-day detail).
+# DEATH_RULE_TREATMENT_TYPES: type labels from .planning/schemas/187_schema_20261022.md; Death and
+#   HL-diagnosis pseudo-rows are not in this list.
+DEATH_RULE_BASIS <- tolower(Sys.getenv("R2193_DEATH_BASIS", "last_treatment"))
+DEATH_RULE_GRACE_DAYS <- suppressWarnings(as.integer(Sys.getenv("R2193_DEATH_GRACE", "14")))
+DEATH_RULE_INCLUSIVE <- !toupper(Sys.getenv("R2193_DEATH_INCLUSIVE", "TRUE")) %in% c("FALSE", "0", "NO", "OFF")
+DEATH_RULE_DETAIL_RDS <- {
+  v <- Sys.getenv("R2193_DETAIL_RDS", "")
+  if (nzchar(v)) v else file.path(CONFIG$cache$outputs_dir, "treatment_episode_detail_180.rds")
+}
+DEATH_RULE_DETAIL_PINNED <- nzchar(Sys.getenv("R2193_DETAIL_RDS", ""))
+DEATH_RULE_TREATMENT_TYPES <- c("Chemotherapy", "Immunotherapy", "Radiation", "Proton Therapy", "SCT")
+stopifnot("DEATH_RULE_BASIS must be 'last_treatment' or 'any_activity' (env R2193_DEATH_BASIS)" =
+            DEATH_RULE_BASIS %in% c("last_treatment", "any_activity"),
+          "DEATH_RULE_GRACE_DAYS must be a non-negative integer (env R2193_DEATH_GRACE)" =
+            !is.na(DEATH_RULE_GRACE_DAYS) && DEATH_RULE_GRACE_DAYS >= 0L)
+
 # Phase 201: ABVD regimen components as canonical drug tokens (post canonicalize_drug_name).
 # Canonical forms confirmed: canonicalize_drug_name maps "bleomycin sulfate" -> "Bleomycin"
 # is NOT in DRUG_NAME_ALIASES (bleomycin enters as the bare generic "Bleomycin" only);

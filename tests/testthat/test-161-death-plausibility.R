@@ -64,7 +64,7 @@ test_that("fixture 1: single death, activity >30d after -> implausible_post_acti
   death_tbl    <- d("P1", "2010-01-01", "N")
   activity_tbl <- a("P1", "2015-06-01")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P1")
 
   expect_equal(row$death_flag, "implausible_post_activity")
@@ -80,7 +80,7 @@ test_that("fixture 2: two death dates, both implausible -> conflicting_unresolve
   )
   activity_tbl <- a("P2", "2015-06-01")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P2")
 
   expect_equal(row$death_flag, "conflicting_unresolved")
@@ -96,7 +96,7 @@ test_that("fixture 3: two death dates, one consistent -> conflicting_resolved, u
   )
   activity_tbl <- a("P3", "2020-07-15")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P3")
 
   expect_equal(row$death_flag, "conflicting_resolved")
@@ -108,7 +108,7 @@ test_that("fixture 4: single death 19d before last activity -> plausible", {
   death_tbl    <- d("P4", "2021-03-01", "N")
   activity_tbl <- a("P4", "2021-03-20")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P4")
 
   expect_equal(row$death_flag, "plausible")
@@ -120,7 +120,7 @@ test_that("fixture 5: single death 75d before last activity -> implausible_post_
   death_tbl    <- d("P5", "2021-03-01", "N")
   activity_tbl <- a("P5", "2021-05-15")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P5")
 
   expect_equal(row$death_flag, "implausible_post_activity")
@@ -136,7 +136,7 @@ test_that("fixture 6a: exactly 30d gap -> plausible (boundary inclusive)", {
   death_tbl    <- d("P6a", "2021-03-01", "N")
   activity_tbl <- a("P6a", "2021-03-31")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P6a")
 
   expect_equal(row$death_flag, "plausible")
@@ -148,7 +148,7 @@ test_that("fixture 6b: 31d gap -> implausible_post_activity (just over boundary)
   death_tbl    <- d("P6b", "2021-03-01", "N")
   activity_tbl <- a("P6b", "2021-04-01")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P6b")
 
   expect_equal(row$death_flag, "implausible_post_activity")
@@ -168,7 +168,7 @@ test_that("fixture 7: conflicting dates, N outranks L -> use N date", {
   )
   activity_tbl <- a("P7", "2021-02-20")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P7")
 
   # Two distinct dates, both consistent -> conflicting_resolved
@@ -186,7 +186,7 @@ test_that("fixture 8: same date from L and N sources -> plausible, source = N", 
   )
   activity_tbl <- a("P8", "2021-02-20")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P8")
 
   # n_distinct(DEATH_DATE) = 1 -> plausible (if consistent)
@@ -203,7 +203,7 @@ test_that("fixture 9: no DEATH row for cohort ID -> no_death_record", {
   death_tbl    <- d("OTHER", "2021-03-01", "N")  # different ID
   activity_tbl <- a("P9", "2021-06-01")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P9")
 
   expect_equal(row$death_flag, "no_death_record")
@@ -224,7 +224,7 @@ test_that("fixture 10: last_observed NA -> death treated as plausible (no counte
     last_observed     = as.Date(NA)
   )
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "P10")
 
   expect_equal(row$death_flag, "plausible")
@@ -242,7 +242,7 @@ test_that("fixture 11: DEATH row for non-cohort ID is excluded from output", {
   )
   activity_tbl <- a("COHORT_ID", "2021-02-01")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
 
   expect_false("UNKNOWN_ID" %in% res$ID)
   expect_true("COHORT_ID" %in% res$ID)
@@ -263,7 +263,7 @@ test_that("output has exactly one row per cohort ID", {
     a("B", "2019-01-01")
   )
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   expect_equal(nrow(res), 2L)
   expect_equal(sort(res$ID), c("A", "B"))
 })
@@ -272,7 +272,7 @@ test_that("post_death_activity_days = 1977 for fixture 1 (death 2010-01-01, obs 
   death_tbl    <- d("P1b", "2010-01-01", "N")
   activity_tbl <- a("P1b", "2015-06-01")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   expect_equal(one(res, "P1b")$post_death_activity_days, 1977L)
 })
 
@@ -280,7 +280,7 @@ test_that("post_death_activity_days = 0 for no_death_record patient", {
   death_tbl    <- d("NOMATCH", "2020-01-01", "N")
   activity_tbl <- a("P9b", "2021-06-01")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   expect_equal(one(res, "P9b")$post_death_activity_days, 0L)
 })
 
@@ -481,7 +481,7 @@ test_that("NDI source (N) outranks SSA source (S) when dates differ", {
   )
   activity_tbl <- a("PRI1", "2021-02-01")
 
-  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L)
+  res <- resolve_death_date(death_tbl, activity_tbl, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
   row <- one(res, "PRI1")
 
   expect_equal(row$death_source_resolved, "N")

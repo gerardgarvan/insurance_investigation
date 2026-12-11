@@ -233,7 +233,7 @@ if (!STATIC_ONLY) {
   act <- tryCatch(get_last_activity(con_d, tibble::tibble(ID = sets$new), cutoff),
                   finally = DBI::dbDisconnect(con_d, shutdown = TRUE))
   dth <- vd |> filter(!is.na(DEATH_DATE)) |> select(any_of(c("ID", "DEATH_DATE", "DEATH_SOURCE")))
-  rd <- resolve_death_date(dth, act, grace_days = 30L)
+  rd <- resolve_death_date(dth, act, grace_days = 30L, basis = "any_activity", inclusive = FALSE)  # 219.3: audit keeps the Phase 161 basis
   gap <- rd$post_death_activity_days[rd$death_flag != "no_death_record"]
   for (nm in names(a <- am_death_gap_readings(gap))) counts[[nm]] <- a[[nm]]
   message(glue("  R17: patients with death record {am_fmt_n(counts$r17_n_with_death)}; gap>=14 {am_fmt_n(counts$r17_ge14)}; >14 {am_fmt_n(counts$r17_gt14)}; 1..14 {am_fmt_n(counts$r17_within14)}; >30 (code) {am_fmt_n(counts$r17_gt30)}"))

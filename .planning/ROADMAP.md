@@ -1259,6 +1259,7 @@ Plans:
 - [ ] **Phase 218.1: DOB Discrepancy and Negative-Age Table** (INSERTED) -- patient list with all DOB sources and diagnosis dates; aggregate counts by source pair and level
 - [ ] **Phase 219: Cohort Rules** -- HL date when HL+NHL, TR-HL never excluded, chemo-path guard, old-vs-new waterfall (DX-01..05)
 - [ ] **Phase 219.2: Methotrexate/rituximab exclusion (drug-matched)** (INSERTED) -- D03 remove all, D14 drug-matched diagnoses, D16 no registry exemption; last step of the cohort rule
+- [ ] **Phase 219.3: Death-date rule, 14 days to last treatment encounter** (INSERTED) -- D05: ignore death when last treatment encounter is 14+ days after it; config-switchable, old rule reproducible
 - [ ] **Phase 220: Rerun Chain and Hand-off Files for AC** -- backup, HiPerGator rerun, R/88, AC flags and cover note (CHAIN-01, HAND-01..04)
 - [ ] **Phase 221: AM Write-back and Registration** -- AM text docx, decision log, REFERENCE_MANUAL regeneration, script registration (DOC-01..04)
 
@@ -1326,6 +1327,16 @@ Plans:
   3. `output/219_2_mtx_rtx_exclusion_<date>.xlsx` with counts under `each` and `any` (HiPerGator: PENDING)
 **Plans**: 1 plan (219.2-01 code complete locally; HiPerGator run pending)
 
+### Phase 219.3: Death-date rule, 14 days to last treatment encounter (INSERTED, Analytic Manual Domain: Death)
+**Goal**: Death date ignored when the last treatment encounter is 14 or more days after it (manual rule, inclusive), replacing the 30-day any-activity code rule as default.
+**Depends on**: Phase 219.2
+**Decisions**: D05 (GG 2026-12-11); working assumptions in `219.3-CONTEXT.md` (GG to confirm)
+**Success Criteria**:
+  1. Rule in `resolve_death_date()` only; `DEATH_RULE_BASIS` / `_GRACE_DAYS` / `_INCLUSIVE` reproduce Phase 161 with `any_activity`, 30, FALSE
+  2. `post_death_activity` stays descriptive; R/51 and R/59 unchanged
+  3. `output/219_3_death_rule_<date>.xlsx` with four-combination counts and status change (HiPerGator: PENDING)
+**Plans**: 1 plan (219.3-01 code complete locally; HiPerGator run pending)
+
 ### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
 **Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.
 **Depends on**: Phases 217, 218, 219
@@ -1357,6 +1368,7 @@ Plans:
 | 218. DOB and >89 Masking | 0/? | Not planned | - |
 | 218.1 DOB Discrepancy Table | 0/1 | Local done, pending HiPerGator | - |
 | 219.2 MTX/RTX Exclusion | 0/1 | Local done, pending HiPerGator | - |
+| 219.3 Death-date rule | 0/1 | Local done, pending HiPerGator | - |
 | 219. Cohort Rules | 0/? | Not planned | - |
 | 220. Rerun Chain + AC Hand-off | 0/? | Not planned | - |
 | 221. AM Write-back | 0/? | Not planned | - |

@@ -169,7 +169,8 @@ death_rows <- dplyr::tibble(
   DEATH_SOURCE = if ("DEATH_SOURCE" %in% names(death_raw)) death_raw$DEATH_SOURCE
                  else NA_character_
 )
-death_resolved <- resolve_death_date(death_rows, activity, grace_days = 30L)
+death_resolved <- resolve_death_date(death_rows, activity,
+                                  treatment_tbl = load_last_treatment_dates(cutoff = EXTRACT_CUTOFF))  # 219.3 D05 rule from config
 followup_full  <- compute_followup(denominator, activity, death_resolved, EXTRACT_CUTOFF)
 
 # pick_date: coalesce date columns in priority order, parsing each (mirrors R/147)

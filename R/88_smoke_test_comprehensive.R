@@ -5853,7 +5853,7 @@ tryCatch({
                                    "2009-06-01", "2021-01-01"))
     )
 
-    dres_synth <- resolve_death_date(synth_death, synth_act, grace_days = 30L)
+    dres_synth <- resolve_death_date(synth_death, synth_act, grace_days = 30L, basis = "any_activity", inclusive = FALSE)
     fu_synth   <- compute_followup(synth_denom, synth_act, dres_synth,
                                    cutoff = as.Date("2025-12-31"))
 
@@ -8738,6 +8738,58 @@ if (!nzchar(p2192_c) || !file.exists(p2192_c)) {
   p2192_hd <- names(utils::read.csv(p2192_c, nrows = 1L))
   check("Phase 219.2: internal list has ID and flag columns, no date columns, and sits under output/internal",
         "ID" %in% p2192_hd && !any(grepl("date", p2192_hd, ignore.case = TRUE)) && grepl("output/internal/", gsub("\\\\", "/", normalizePath(p2192_c, mustWork = FALSE)), fixed = TRUE))
+}
+
+# Phase 219.3: death-date rule, 14 days to last treatment encounter (D05). Synthetic checks run everywhere;
+# output checks SKIP when the pinned files are absent (env R2193_REPORT_XLSX, R2193_INTERNAL_CSV; no "newest file" pick).
+p2193_s <- p213_rd("R/219_3_death_rule_report.R")
+check("Phase 219.3: config defaults are last_treatment / 14 / inclusive; treatment types are the five detail types",
+      exists("DEATH_RULE_BASIS") && identical(DEATH_RULE_BASIS, "last_treatment") &&
+        identical(DEATH_RULE_GRACE_DAYS, 14L) && isTRUE(DEATH_RULE_INCLUSIVE) &&
+        setequal(DEATH_RULE_TREATMENT_TYPES, c("Chemotherapy", "Immunotherapy", "Radiation", "Proton Therapy", "SCT")))
+check("Phase 219.3: old defaults (any_activity, 30, not inclusive) reproduce the Phase 161 expectations (30 d plausible, 31 d implausible)",
+      { p2193_d <- function(g) resolve_death_date(dplyr::tibble(ID = "a", DEATH_DATE = as.Date("2020-01-01"), DEATH_SOURCE = NA_character_),
+                                                  dplyr::tibble(ID = "a", last_observed = as.Date("2020-01-01") + g),
+                                                  grace_days = 30L, basis = "any_activity", inclusive = FALSE)
+        !is.na(p2193_d(30)$death_date_resolved) && is.na(p2193_d(31)$death_date_resolved) })
+check("Phase 219.3: new default boundary: last treatment 13 days after death kept, 14 and 15 ignored; late non-treatment activity does not ignore; no treatment keeps",
+      { p2193_r <- function(g, act_d = 400) resolve_death_date(dplyr::tibble(ID = "a", DEATH_DATE = as.Date("2020-01-01"), DEATH_SOURCE = NA_character_),
+                                dplyr::tibble(ID = "a", last_observed = as.Date("2020-01-01") + act_d),
+                                treatment_tbl = dplyr::tibble(ID = "a", last_treatment_date = as.Date("2020-01-01") + g),
+                                basis = "last_treatment", grace_days = 14L, inclusive = TRUE)
+        !is.na(p2193_r(13)$death_date_resolved) && is.na(p2193_r(14)$death_date_resolved) && is.na(p2193_r(15)$death_date_resolved) &&
+          !is.na(p2193_r(-40)$death_date_resolved) &&
+          !is.na(resolve_death_date(dplyr::tibble(ID = "a", DEATH_DATE = as.Date("2020-01-01"), DEATH_SOURCE = NA_character_),
+                                    dplyr::tibble(ID = "a", last_observed = as.Date("2021-01-01")),
+                                    treatment_tbl = dplyr::tibble(ID = character(0), last_treatment_date = as.Date(character(0))),
+                                    basis = "last_treatment")$death_date_resolved) })
+check("Phase 219.3: callers pass the config rule (no hard-coded grace_days = 30L outside the explicit any_activity reproductions)",
+      { cl <- unlist(lapply(c("R/142_gantt_180_export.R", "R/52_gantt_v2_export.R", "R/147_surveillance_modality_frequency.R",
+                              "R/166_survivorship_modality_rates.R"), function(f) p213_rd(f)))
+        !any(grepl("resolve_death_date(death_raw_tbl, activity_for_death, grace_days = 30L", cl, fixed = TRUE)) &&
+          !any(grepl("resolve_death_date(death_rows, activity, grace_days = 30L", cl, fixed = TRUE)) &&
+          sum(grepl("load_last_treatment_dates(", cl, fixed = TRUE)) == 4L })
+check("Phase 219.3: R/219_3 parses, calls resolve_death_date and load_last_treatment_dates, writes KEY first, internal csv under output/internal",
+      nzchar(p2193_s) && !inherits(try(parse(text = p2193_s), silent = TRUE), "try-error") &&
+        grepl("resolve_death_date(", p2193_s, fixed = TRUE) && grepl("load_last_treatment_dates(", p2193_s, fixed = TRUE) &&
+        grepl("KEY = key", p2193_s, fixed = TRUE) && grepl("output\", \"internal\"", p2193_s, fixed = TRUE))
+p2193_x <- Sys.getenv("R2193_REPORT_XLSX", "")
+if (!nzchar(p2193_x) || !file.exists(p2193_x) || !requireNamespace("openxlsx", quietly = TRUE)) {
+  skip_check("Phase 219.3 report workbook (KEY first; suppression)", "R2193_REPORT_XLSX unset or file absent")
+} else {
+  p2193_sh <- openxlsx::getSheetNames(p2193_x)
+  check("Phase 219.3: report workbook has KEY first", identical(p2193_sh[1], "KEY"))
+  check("Phase 219.3: no small count 1-10 printed in the report workbook (data sheets)",
+        { dat <- unlist(lapply(setdiff(p2193_sh, "KEY"), function(s) as.character(unlist(openxlsx::read.xlsx(p2193_x, sheet = s)[-1]))))
+          !any(grepl("^([1-9]|10)$", dat), na.rm = TRUE) })
+}
+p2193_c <- Sys.getenv("R2193_INTERNAL_CSV", "")
+if (!nzchar(p2193_c) || !file.exists(p2193_c)) {
+  skip_check("Phase 219.3 internal patient list (columns; git-ignored path)", "R2193_INTERNAL_CSV unset or file absent")
+} else {
+  p2193_hd <- names(utils::read.csv(p2193_c, nrows = 1L))
+  check("Phase 219.3: internal list has ID and flag columns, no date columns, and sits under output/internal",
+        "ID" %in% p2193_hd && !any(grepl("date", p2193_hd, ignore.case = TRUE)) && grepl("output/internal/", gsub("\\\\", "/", normalizePath(p2193_c, mustWork = FALSE)), fixed = TRUE))
 }
 
 # Phase 218.1: DOB discrepancy and negative-age table (SKIP cleanly when the outputs are absent)
