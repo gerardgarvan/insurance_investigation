@@ -206,3 +206,12 @@ test_that("insurance-change measure needs encounters only; PAYER_CATEGORY_PRIMAR
   expect_equal(ch$PAYER_TRANSITION[ch$ID == "a"], 1L)
   expect_equal(nrow(ins_anchor_mode(cl)), 2L)
 })
+
+test_that("option-B count is replaced by words when it would reveal a difference of 1-10", {
+  expect_equal(ins_option_b_count_text(100, 105), "about the same (difference <11)")
+  expect_equal(ins_option_b_count_text(105, 100), "about the same (difference <11)")
+  expect_equal(ins_option_b_count_text(100, 100), "100")
+  expect_equal(ins_option_b_count_text(100, 111), "111")
+  expect_equal(ins_option_b_count_text(100, 5), "<11")
+  expect_equal(ins_option_b_count_text(5, 100), "100")
+})

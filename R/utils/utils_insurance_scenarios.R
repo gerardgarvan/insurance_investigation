@@ -135,6 +135,14 @@ ins_fmt_diff <- function(d) {
   }, character(1L))
 }
 
+#' Option-B count for a decision sheet. A count shown beside a "<11" difference lets the difference be
+#' derived, so when both counts are 11+ and differ by 1-10 the words replace the number.
+ins_option_b_count_text <- function(count_a, count_b) {
+  if (!is.na(count_a) && !is.na(count_b) && count_a >= 11 && count_b >= 11 &&
+      count_a != count_b && abs(count_b - count_a) <= 10) "about the same (difference <11)"
+  else supp_cell(count_b)
+}
+
 #' Cross-tab (from x to) as a data.frame with complementary suppression on the cells; row and column
 #' totals are shown when 11 or more (Rule 3 of utils_complementary_suppression.R).
 ins_supp_crosstab <- function(from, to, from_levels, to_levels) {

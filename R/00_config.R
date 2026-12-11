@@ -110,6 +110,11 @@ EXTRACT_DATE <- "2025-09-15"
   as.character(ref$hist4[ref[[column]] == category])
 }
 
+# Phase 223 (D10): population-weighted ZIP5 ADI reference files built August 2026 outside this repo
+# (zip5_weighted_adi_all_methods.csv, zip5_weighted_adi.csv, ...). External reference files: NOT copied into the repo.
+# Override with env R223_WEIGHTED_DIR.
+ADI_ZIP5_WEIGHTED_DIR <- "/blue/erin.mobley-hl.bcu/ADI/out"
+
 CONFIG <- list(
   # Data directory: tests/fixtures/ locally, /orange/ production path on HPC
   data_dir = if (IS_LOCAL) {

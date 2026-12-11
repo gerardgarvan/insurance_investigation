@@ -423,13 +423,15 @@ decision_sheet <- function(dn, s, label_alt, text_alt_what) {
   tiers0 <- paste(tier_levels[tier_levels %in% run$S0$day$resolved_payer], collapse = ", ")
   basis_dx <- anchor_basis("PAYER_CATEGORY_AT_FIRST_DX")
   chg_txt <- if (c0 == c1) "no change" else if (c0 >= 11 && c1 >= 11) ins_fmt_diff(c1 - c0) else "suppressed"
+  # Option-B count next to a difference of 1-10 would let the difference be derived: show words instead (A count kept).
+  c1_txt <- ins_option_b_count_text(c0, c1)
   tab <- data.frame(
     item = c("Patients with an encounter in an affected code",
              "Patients whose tier at first HL diagnosis changes",
              "Patients with at least one insurance change (PAYER_TRANSITION)",
              "Tiers in the output tables (patient-day level)"),
     `Option A: keep current (S0)` = c(supp_cell(n_aff_pat), "not applicable", supp_cell(c0), paste0(k0, ": ", tiers0)),
-    `Option B: alternative` = c(supp_cell(n_aff_pat), supp_cell(n_dx), supp_cell(c1), paste0(k1, ": ", tiers1)),
+    `Option B: alternative` = c(supp_cell(n_aff_pat), supp_cell(n_dx), c1_txt, paste0(k1, ": ", tiers1)),
     `Change` = c("not applicable", supp_cell(n_dx), chg_txt,
                  if (k1 == k0) "no change in number of tiers" else paste0(k1 - k0, " tier(s)")),
     stringsAsFactors = FALSE, check.names = FALSE)
@@ -439,7 +441,7 @@ decision_sheet <- function(dn, s, label_alt, text_alt_what) {
     glue("{text_alt_what} In this cohort no patient-day changes tier, no tier at first diagnosis changes and the count of patients with an insurance change is unchanged.")
   } else {
     glue("{text_alt_what} {supp_cell(sm$days_changed)} patient-days and {supp_cell(sm$patients_any_changed_day)} patients have at least one day that changes tier; ",
-         "the tier at first HL diagnosis changes for {supp_cell(n_dx)} patients ({basis_dx}); patients with an insurance change move from {supp_cell(c0)} to {supp_cell(c1)} ({chg_txt}); ",
+         "the tier at first HL diagnosis changes for {supp_cell(n_dx)} patients ({basis_dx}); patients with an insurance change move from {supp_cell(c0)} to {c1_txt} ({chg_txt}); ",
          "the output tables show {k1} tiers ({tiers1}).")
   }
   tab <- rbind(tab, data.frame(

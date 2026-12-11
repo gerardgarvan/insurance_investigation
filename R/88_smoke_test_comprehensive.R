@@ -8885,6 +8885,40 @@ if (is.na(p222_f) || !requireNamespace("openxlsx", quietly = TRUE)) {
         !any(!is.na(p222_num) & p222_num >= 1 & p222_num <= 10))
 }
 
+# Phase 223: ADI 5-digit fallback comparison D10 (SKIP cleanly when the output is absent)
+p223_s <- p213_rd("R/223_adi_zip5_fallback_comparison.R")
+p223_u <- p213_rd("R/utils/utils_adi_fallback.R")
+check("Phase 223: R/223 and utils_adi_fallback.R parse; reproduction check against zip5_adi_summary.csv present (stops on mismatch); read-only",
+      nzchar(p223_s) && nzchar(p223_u) && !inherits(try(parse(text = p223_s), silent = TRUE), "try-error") &&
+        !inherits(try(parse(text = p223_u), silent = TRUE), "try-error") &&
+        grepl("does not reproduce zip5_adi_summary.csv", p223_s, fixed = TRUE) &&
+        grepl("adi_resolve_cols(", p223_s, fixed = TRUE) && grepl("adi_check_weighted_cols(", p223_u, fixed = TRUE) &&
+        !grepl("write_csv|write.csv|saveRDS|dbWriteTable", p223_s) && grepl('names(wb)[1] != "KEY"', p223_s, fixed = TRUE))
+check("Phase 223: workbook sheets named in the script (KEY, ADI01_reach, ADI03_zip_compare, ADI04_effect, D10, QC), weighted-file directory pinned in config, unit test file present",
+      all(vapply(c("KEY", "ADI01_reach", "ADI03_zip_compare", "ADI04_effect", "D10", "QC"),
+                 function(n) grepl(paste0('"', n, '"'), p223_s, fixed = TRUE), logical(1))) &&
+        exists("ADI_ZIP5_WEIGHTED_DIR") && grepl("R223_WEIGHTED_DIR", p223_s, fixed = TRUE) &&
+        file.exists(file.path("tests", "testthat", "test-223-adi-fallback.R")))
+check("Phase 223: R/222 shows 'about the same' instead of an option-B count beside a difference of 1-10",
+      grepl("ins_option_b_count_text(", p222_s, fixed = TRUE) && exists("ins_option_b_count_text") &&
+        identical(ins_option_b_count_text(100, 105), "about the same (difference <11)"))
+p223_f <- local({ f <- sort(list.files("output", pattern = "^223_adi_zip5_fallback_comparison_[0-9]{8}[.]xlsx$", full.names = TRUE)); if (length(f)) f[length(f)] else NA_character_ })
+if (is.na(p223_f) || !requireNamespace("openxlsx", quietly = TRUE)) {
+  skip_check("Phase 223 workbook (KEY first; reproduction PASS; no count 1-10 on reach and D10)", "local / no output")
+} else {
+  p223_sh <- openxlsx::getSheetNames(p223_f)
+  p223_qc <- openxlsx::read.xlsx(p223_f, sheet = "QC")
+  p223_cells <- unlist(lapply(intersect(c("ADI01_reach", "D10"), p223_sh),
+                              function(sh) unlist(openxlsx::read.xlsx(p223_f, sheet = sh, colNames = FALSE))))
+  p223_num <- suppressWarnings(as.numeric(gsub(",", "", p223_cells)))
+  check("Phase 223: workbook has KEY first and the D10 sheet",
+        identical(p223_sh[1], "KEY") && "D10" %in% p223_sh)
+  check("Phase 223: QC shows the tier-4 reproduction check as PASS and no FAIL",
+        !any(grepl("^FAIL", p223_qc$result)) && any(grepl("^PASS", p223_qc$result[grepl("reproduces", p223_qc[[1]])])))
+  check("Phase 223: no displayed value between 1 and 10 on ADI01_reach and D10",
+        !any(!is.na(p223_num) & p223_num >= 1 & p223_num <= 10))
+}
+
 # ==============================================================================
 # SECTION 16: SUMMARY ----
 # ==============================================================================
