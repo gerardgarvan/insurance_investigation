@@ -8919,6 +8919,49 @@ if (is.na(p223_f) || !requireNamespace("openxlsx", quietly = TRUE)) {
         !any(!is.na(p223_num) & p223_num >= 1 & p223_num <= 10))
 }
 
+# Phase 219.4: ADI 5-digit fallback = population-weighted average (D10 = A). SKIP cleanly when outputs are absent.
+p2194_b <- p213_rd("R/118_1_build_zip5_adi_weighted.R")
+p2194_u <- p213_rd("R/utils/utils_adi_weighted.R")
+p2194_r <- p213_rd("R/219_4_adi_fallback_report.R")
+p2194_116 <- p213_rd("R/116_encounter_ses_index.R")
+check("Phase 219.4: builder, utils and report parse; builder resolves columns at run time, pins inputs, compares with August (warns); report KEY first",
+      all(nzchar(c(p2194_b, p2194_u, p2194_r))) &&
+        !any(vapply(list(p2194_b, p2194_u, p2194_r), function(s) inherits(try(parse(text = s), silent = TRUE), "try-error"), logical(1))) &&
+        grepl("adi_resolve_parquet_cols(", p2194_b, fixed = TRUE) && grepl("adi_resolve_nhgis_pop_col(", p2194_b, fixed = TRUE) &&
+        grepl("R2194_ADI_PARQUET", p2194_b, fixed = TRUE) && grepl("reproduction vs August", p2194_b, fixed = TRUE) &&
+        grepl('add_sheet("KEY"', p2194_r, fixed = TRUE) && !grepl("saveRDS|write_csv|write.csv", p2194_r))
+check("Phase 219.4: config defaults are pop_whole_wmean / median / 0.80",
+      identical(ADI_ZIP5_FALLBACK_METHOD, "pop_whole_wmean") && identical(ADI_ZIP5_LOW_COVERAGE_RULE, "median") &&
+        identical(ADI_ZIP5_LOW_COVERAGE_FLOOR, 0.80) && exists("ADI_ZIP5_WEIGHTED_REF_PATH"))
+check("Phase 219.4: method 'median' reproduces the Phase 144/223 expectation (tier-4 value = unweighted median, adi_natrank_zip5_median unchanged); R/116 applies the lookup in one place",
+      local({
+        m <- data.frame(ZIP5 = c("10001", "10002"), adi_natrank_median = c(50, NA))
+        x <- adi_zip5_fallback_lookup(m, NULL, "median", "median")
+        identical(x$adi_natrank_zip5, m$adi_natrank_median) && identical(x$adi_natrank_zip5_median, m$adi_natrank_median) &&
+          length(gregexpr("<- adi_zip5_fallback_lookup(", p2194_116, fixed = TRUE)[[1]]) == 1L
+      }))
+p2194_ref <- ADI_ZIP5_WEIGHTED_REF_PATH
+if (!file.exists(p2194_ref)) {
+  skip_check("Phase 219.4 weighted reference file (columns, one row per ZIP5 x weight_method, three methods)", "local / file absent")
+} else {
+  p2194_w <- utils::read.csv(p2194_ref, colClasses = "character", nrows = 200000L)
+  check("Phase 219.4: zip5_adi_weighted.csv has the documented columns, three weight methods, unique ZIP5 x method, vintage/method/source",
+        all(c("ZIP5", "weight_method", "n_bg", "n_bg_usable", "n_zip9", "w_total", "w_usable", "coverage", "adi_natrank_wmean",
+              "adi_natrank_wmedian", "low_coverage", "vintage", "method", "source") %in% names(p2194_w)) &&
+          setequal(unique(p2194_w$weight_method), ADI_WEIGHT_METHODS) && !anyDuplicated(p2194_w[, c("ZIP5", "weight_method")]))
+}
+p2194_f <- local({ f <- sort(list.files("output", pattern = "^219_4_adi_fallback_[0-9]{8}[.]xlsx$", full.names = TRUE)); if (length(f)) f[length(f)] else NA_character_ })
+if (is.na(p2194_f) || !requireNamespace("openxlsx", quietly = TRUE)) {
+  skip_check("Phase 219.4 report workbook (KEY first; no count 1-10)", "local / no output")
+} else {
+  p2194_sh <- openxlsx::getSheetNames(p2194_f)
+  p2194_cells <- unlist(lapply(p2194_sh, function(sh) unlist(openxlsx::read.xlsx(p2194_f, sheet = sh, colNames = FALSE))))
+  p2194_num <- suppressWarnings(as.numeric(gsub(",", "", p2194_cells)))
+  check("Phase 219.4: report workbook has KEY first and the tier4_by_source sheet", identical(p2194_sh[1], "KEY") && "tier4_by_source" %in% p2194_sh)
+  check("Phase 219.4: no integer count between 1 and 10 displayed in the report workbook",
+        !any(!is.na(p2194_num) & p2194_num >= 1 & p2194_num <= 10 & p2194_num == round(p2194_num) & !grepl("[.]", p2194_cells)))
+}
+
 # ==============================================================================
 # SECTION 16: SUMMARY ----
 # ==============================================================================

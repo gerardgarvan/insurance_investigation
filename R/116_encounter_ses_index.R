@@ -174,8 +174,30 @@ if (has_adi_summary) {
     ),
     progress = FALSE
   ) |>
-    dplyr::select(ZIP5, adi_natrank_zip5_median = adi_natrank_median) |>
+    dplyr::select(ZIP5, adi_natrank_median)
+
+  # Phase 219.4 (D10 = A): tier-4 value = configured method (ADI_ZIP5_FALLBACK_METHOD) with the low-coverage rule
+  # (ADI_ZIP5_LOW_COVERAGE_RULE), resolved in ONE place: adi_zip5_fallback_lookup(). adi_natrank_zip5_median stays the
+  # unweighted median (unchanged, for R/223 and compatibility); adi_natrank_zip5 is the configured value;
+  # adi_zip5_source is the provenance label. Tier membership (has_adi_zip5) still follows the summary file only.
+  adi_weighted <- NULL
+  if (ADI_ZIP5_FALLBACK_METHOD != "median") {
+    if (!file.exists(ADI_ZIP5_WEIGHTED_REF_PATH))
+      stop("[R/116] ", ADI_ZIP5_WEIGHTED_REF_PATH, " not found but ADI_ZIP5_FALLBACK_METHOD = '", ADI_ZIP5_FALLBACK_METHOD,
+           "'. Run R/118_1_build_zip5_adi_weighted.R first, or set R2194_ADI_METHOD=median.")
+    adi_weighted <- vroom::vroom(
+      ADI_ZIP5_WEIGHTED_REF_PATH,
+      col_types = vroom::cols(.default = vroom::col_character()), progress = FALSE
+    ) |>
+      dplyr::mutate(adi_natrank_wmean = as.numeric(adi_natrank_wmean),
+                    adi_natrank_wmedian = as.numeric(adi_natrank_wmedian),
+                    low_coverage = toupper(low_coverage) %in% c("TRUE", "T", "1"))
+    message(glue::glue("  ADI weighted reference: {format(nrow(adi_weighted), big.mark=',')} rows"))
+  }
+  adi_summary <- adi_zip5_fallback_lookup(adi_summary, adi_weighted,
+                                          ADI_ZIP5_FALLBACK_METHOD, ADI_ZIP5_LOW_COVERAGE_RULE) |>
     dplyr::mutate(has_adi_zip5 = TRUE)
+  message(glue::glue("  ADI tier-4 method: {ADI_ZIP5_FALLBACK_METHOD}; low-coverage rule: {ADI_ZIP5_LOW_COVERAGE_RULE}"))
 
   zip_resolved_raw <- zip_resolved_raw |>
     dplyr::left_join(adi_summary, by = "ZIP5") |>
@@ -184,7 +206,8 @@ if (has_adi_summary) {
   message(glue::glue("  ADI summary staged: {format(nrow(adi_summary), big.mark=',')} ZIP5s"))
 } else {
   zip_resolved_raw <- zip_resolved_raw |>
-    dplyr::mutate(has_adi_zip5 = FALSE, adi_natrank_zip5_median = NA_real_)
+    dplyr::mutate(has_adi_zip5 = FALSE, adi_natrank_zip5_median = NA_real_,
+                  adi_natrank_zip5 = NA_real_, adi_zip5_source = NA_character_)
   message("  ADI summary not staged — zip5_representative tier inactive")
 }
 
@@ -355,8 +378,11 @@ encounter_ses <- encounter_zip %>%
   select(
     PATID, ENCOUNTERID, ADMIT_DATE,
     ZIP9, ZIP5, match_type, zip9_source,
-    sdi_score, adi_natrank, adi_natrank_zip5_median, svi_score, ruca_code, ruca_category
-  )
+    sdi_score, adi_natrank, adi_natrank_zip5_median, adi_natrank_zip5, adi_zip5_source,
+    svi_score, ruca_code, ruca_category
+  ) %>%
+  # provenance applies to tier-4 encounters only
+  mutate(adi_zip5_source = if_else(zip9_source == "zip5_representative", adi_zip5_source, NA_character_))
 
 # All four lookups are deduplicated on their join key above, so this should hold.
 # Assert it rather than rely on it: a future reference file with duplicate ZIP5

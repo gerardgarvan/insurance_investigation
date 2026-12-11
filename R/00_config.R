@@ -115,6 +115,23 @@ EXTRACT_DATE <- "2025-09-15"
 # Override with env R223_WEIGHTED_DIR.
 ADI_ZIP5_WEIGHTED_DIR <- "/blue/erin.mobley-hl.bcu/ADI/out"
 
+# Phase 219.4 (D10 = A, GG 2026-12-11): the Analytic Manual (ADI domain) asks for the population-weighted average ADI when only a
+# 5-digit ZIP is known. Tier 4 (zip5_representative) of .classify_zip9_source reads it through adi_zip5_fallback_lookup()
+# (R/utils/utils_adi_weighted.R); R/116 applies it. Reference file built by R/118_1_build_zip5_adi_weighted.R.
+#   ADI_ZIP5_FALLBACK_METHOD (env R2194_ADI_METHOD): "pop_whole_wmean" (default; each block group's rank x its total population),
+#     "pop_apport_wmean", "addresses_wmean", or "median" (Phase 148 behaviour: unweighted ZIP5 median, reproduces delivered values).
+#   ADI_ZIP5_LOW_COVERAGE_RULE (env R2194_ADI_LOWCOV): "median" (default; weighted value missing or low coverage -> keep the
+#     unweighted median and mark the row) or "na".
+#   ADI_ZIP5_LOW_COVERAGE_FLOOR: usable weight / total weight below this = low coverage.
+ADI_ZIP5_FALLBACK_METHOD     <- tolower(Sys.getenv("R2194_ADI_METHOD", "pop_whole_wmean"))
+ADI_ZIP5_LOW_COVERAGE_RULE   <- tolower(Sys.getenv("R2194_ADI_LOWCOV", "median"))
+ADI_ZIP5_LOW_COVERAGE_FLOOR  <- 0.80
+ADI_ZIP5_WEIGHTED_REF_PATH   <- here::here("data", "reference", "zip5_adi_weighted.csv")
+stopifnot("ADI_ZIP5_FALLBACK_METHOD must be pop_whole_wmean, pop_apport_wmean, addresses_wmean or median (env R2194_ADI_METHOD)" =
+            ADI_ZIP5_FALLBACK_METHOD %in% c("pop_whole_wmean", "pop_apport_wmean", "addresses_wmean", "median"),
+          "ADI_ZIP5_LOW_COVERAGE_RULE must be median or na (env R2194_ADI_LOWCOV)" =
+            ADI_ZIP5_LOW_COVERAGE_RULE %in% c("median", "na"))
+
 CONFIG <- list(
   # Data directory: tests/fixtures/ locally, /orange/ production path on HPC
   data_dir = if (IS_LOCAL) {

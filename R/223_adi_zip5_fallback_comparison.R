@@ -68,6 +68,10 @@ COL <- adi_resolve_cols(names(enc_raw))
 enc <- data.frame(id = as.character(enc_raw[[COL$id]]), tier = as.character(enc_raw[[COL$tier]]),
                   zip5 = adi_pad_zip5(enc_raw[[COL$zip5]]), adi = suppressWarnings(as.numeric(enc_raw[[COL$adi]])),
                   med = suppressWarnings(as.numeric(enc_raw[[COL$med]])), stringsAsFactors = FALSE)
+# Phase 219.4: R/116 now also writes adi_natrank_zip5 (value for the configured method) and adi_zip5_source (provenance).
+# adi_natrank_zip5_median is still the unweighted median, so the check below holds under every method. Optional columns.
+enc$zip5_cfg <- if ("adi_natrank_zip5" %in% names(enc_raw)) suppressWarnings(as.numeric(enc_raw[["adi_natrank_zip5"]])) else NA_real_
+enc$zip5_src <- if ("adi_zip5_source" %in% names(enc_raw)) as.character(enc_raw[["adi_zip5_source"]]) else NA_character_
 rm(enc_raw)
 enc$in_cohort <- enc$id %in% cohort_ids
 enc$tier4 <- enc$tier == ADI_TIER4 & !is.na(enc$tier)
@@ -101,6 +105,16 @@ if (repro_bad > 0L)
   stop("[R223] tier-4 encounter ADI does not reproduce zip5_adi_summary.csv: ", supp_cell(repro_bad), " of ",
        format(nrow(t4), big.mark = ","), " tier-4 encounters differ. Is R223_ENC_SES_RDS built from the same summary file?")
 message(glue("[R223] reproduction check: PASS ({format(nrow(t4), big.mark=',')} tier-4 encounters carry the file median)"))
+# Phase 219.4: where R/116 ran with method "median" (provenance zip5_median_configured), the configured value must equal the median too.
+cfg_med <- t4$zip5_src %in% ADI_SRC_MED_CONFIG
+if (any(cfg_med)) {
+  cfg_bad <- sum(!((is.na(t4$zip5_cfg[cfg_med]) & is.na(t4$med[cfg_med])) |
+                   (!is.na(t4$zip5_cfg[cfg_med]) & !is.na(t4$med[cfg_med]) & abs(t4$zip5_cfg[cfg_med] - t4$med[cfg_med]) < 1e-9)))
+  if (cfg_bad > 0L) stop("[R223] ", supp_cell(cfg_bad), " tier-4 encounters have provenance zip5_median_configured but adi_natrank_zip5 differs from the median.")
+  message(glue("[R223] configured-method check (method = median): PASS ({format(sum(cfg_med), big.mark=',')} tier-4 encounters)"))
+} else if (any(!is.na(t4$zip5_src))) {
+  message(glue("[R223] encounter file was built with a weighted ADI method (R/116 with R2194_ADI_METHOD != median); this script still compares the median column, which R/116 keeps unchanged."))
+}
 enc$cur <- adi_current_value(enc$tier, enc$adi, enc$med)
 
 # ------------------------------------------------------------------------------

@@ -1260,6 +1260,7 @@ Plans:
 - [ ] **Phase 219: Cohort Rules** -- HL date when HL+NHL, TR-HL never excluded, chemo-path guard, old-vs-new waterfall (DX-01..05)
 - [ ] **Phase 219.2: Methotrexate/rituximab exclusion (drug-matched)** (INSERTED) -- D03 remove all, D14 drug-matched diagnoses, D16 no registry exemption; last step of the cohort rule
 - [ ] **Phase 219.3: Death-date rule, 14 days to last treatment encounter** (INSERTED) -- D05: ignore death when last treatment encounter is 14+ days after it; config-switchable, old rule reproducible
+- [ ] **Phase 219.4: ADI 5-digit fallback, population-weighted average** (INSERTED) -- D10 = A: tier-4 ZIP5 ADI from the population-weighted average (Analytic Manual); config-switchable, `median` reproduces delivered values
 - [ ] **Phase 220: Rerun Chain and Hand-off Files for AC** -- backup, HiPerGator rerun, R/88, AC flags and cover note (CHAIN-01, HAND-01..04)
 - [ ] **Phase 221: AM Write-back and Registration** -- AM text docx, decision log, REFERENCE_MANUAL regeneration, script registration (DOC-01..04)
 
@@ -1336,6 +1337,16 @@ Plans:
   2. `post_death_activity` stays descriptive; R/51 and R/59 unchanged
   3. `output/219_3_death_rule_<date>.xlsx` with four-combination counts and status change (HiPerGator: PENDING)
 **Plans**: 1 plan (219.3-01 code complete locally; HiPerGator run pending)
+
+### Phase 219.4: ADI 5-digit fallback, population-weighted average (INSERTED, Analytic Manual Domain: ADI)
+**Goal**: When only a 5-digit ZIP is available, ADI is the population-weighted average (manual rule) instead of the unweighted ZIP5 median.
+**Depends on**: Phase 219.3, Phase 223 findings
+**Decisions**: D10 = A (GG 2026-12-11); working assumptions in `219.4-CONTEXT.md` (GG to confirm)
+**Success Criteria**:
+  1. `data/reference/zip5_adi_weighted.csv` built for all ZIP5s; reproduces the August values for the three weights (HiPerGator: PENDING)
+  2. Tier-4 value and provenance set in one lookup (R/116); `R2194_ADI_METHOD=median` reproduces delivered outputs
+  3. `output/219_4_adi_fallback_<date>.xlsx` with provenance counts and before/after ADI (HiPerGator: PENDING)
+**Plans**: 1 plan (219.4-01 code complete locally; HiPerGator run pending)
 
 ### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
 **Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.
