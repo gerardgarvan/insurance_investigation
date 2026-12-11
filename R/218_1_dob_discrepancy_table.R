@@ -45,7 +45,8 @@ pin <- function(env_var, default_rel) {
 pin_cohort <- pin("R2181_COHORT_RDS", file.path("output", "confirmed_hl_cohort.rds"))
 
 # One helper per query: open, query, close (shared connection rule). Column check first.
-pull <- function(sql) { open_pcornet_con(); on.exit(close_pcornet_con()); DBI::dbGetQuery(pcornet_con, sql) }
+# force(sql) first: building the SQL can call has_source(), which opens and closes the shared connection.
+pull <- function(sql) { force(sql); open_pcornet_con(); on.exit(close_pcornet_con()); DBI::dbGetQuery(pcornet_con, sql) }
 need_cols <- function(tbl, cols) {
   open_pcornet_con(); on.exit(close_pcornet_con())
   have <- DBI::dbListFields(pcornet_con, tbl)
