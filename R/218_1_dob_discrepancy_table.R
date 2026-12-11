@@ -297,6 +297,9 @@ if (is.null(neg_rows)) {
   neg_rows <- neg_rows[order(neg_rows$ID, neg_rows$registry_table, neg_rows$record_dx_date), ]
   if (!all(neg_rows$ID %in% neg_ids))
     stop("[R218.1] Negative_age_rows lists a patient who is not flagged negative_age; check dobd_negative_rows()")
+  # the five pair columns only apply to "diagnosis date before birth date" rows; drop them when there are none
+  if (is.null(neg_date_rows))
+    neg_rows <- neg_rows[, setdiff(names(neg_rows), c("dob_source", "dob_value", "dx_kind", "dx_source", "dx_date")), drop = FALSE]
 }
 
 # ---- 6. aggregates ----------------------------------------------------------------------------------------
