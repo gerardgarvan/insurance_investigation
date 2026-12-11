@@ -248,6 +248,57 @@ dobd_check_long_rows(dob_long, entries[entries$ID %in% w_ids, ])
 dob_src_tbl <- dobd_source_counts(dob_long)
 dx_long_out <- dx_long[dx_long$ID %in% w_ids, ]; dx_long_out$dx_date <- format(as.Date(dx_long_out$dx_date), "%Y-%m-%d")
 
+# Negative_age_rows (GG request 2026-12-11): every row behind negative_age. One row per registry record whose
+# recorded age is below zero (with that record's SOURCE, diagnosis date and histology, and the age the DEMOGRAPHIC
+# birth date gives at that record's diagnosis date), plus one row per DOB x diagnosis-date pair where the
+# diagnosis date is before the birth date.
+num <- function(x) suppressWarnings(as.numeric(as.character(x)))
+src_const <- c(TUMOR_REGISTRY1 = DOBD_SRC_TR1, TUMOR_REGISTRY2 = DOBD_SRC_TR2, TUMOR_REGISTRY3 = DOBD_SRC_TR3)
+neg_reg_rows <- do.call(rbind, lapply(names(tr), function(tb) {
+  d <- tr[[tb]]
+  d <- d[!is.na(num(d$reg_age)) & num(d$reg_age) < 0, , drop = FALSE]
+  if (!nrow(d)) return(NULL)
+  e    <- entries[entries$dob_source == src_const[[tb]], ]
+  u    <- unique(d$ID)
+  bval <- dobd_paste_by_id(e$ID, e$value_chr, u)[match(d$ID, u)]
+  ddob <- as.Date(dem$dob[match(d$ID, dem$ID)])
+  dmask <- !is.na(ddob) & format(ddob, "%Y") == "1900"
+  rdx  <- as.Date(d$dx_date)
+  ok   <- !dmask & !is.na(ddob) & !is.na(rdx)
+  age_dem <- rep(NA_real_, nrow(d))
+  if (any(ok)) age_dem[ok] <- age_completed_years(ddob[ok], rdx[ok])
+  data.frame(
+    ID = d$ID, in_cohort = d$ID %in% cohort_ids, reason = "registry-recorded age below zero",
+    registry_table = tb, source = if ("src" %in% names(d)) as.character(d$src) else NA_character_,
+    registry_recorded_age = num(d$reg_age), registry_birth_value = bval,
+    record_dx_date = fmt_d(rdx), record_histology = as.character(d$hist),
+    record_is_hl = substr(gsub("[^0-9]", "", as.character(d$hist)), 1, 4) %in% ICD_CODES$tr_hl_histology,
+    dob_DEMOGRAPHIC = ifelse(dmask, "masked (1900)", fmt_d(ddob)),
+    age_from_DEMOGRAPHIC_at_record_dx = age_dem,
+    dob_source = NA_character_, dob_value = NA_character_, dx_kind = NA_character_,
+    dx_source = NA_character_, dx_date = NA_character_, stringsAsFactors = FALSE)
+}))
+neg_x <- neg[neg$reason == "diagnosis date before birth date", , drop = FALSE]
+neg_date_rows <- NULL
+if (nrow(neg_x)) {
+  neg_date_rows <- data.frame(
+    ID = neg_x$ID, in_cohort = neg_x$ID %in% cohort_ids, reason = as.character(neg_x$reason),
+    registry_table = NA_character_, source = NA_character_, registry_recorded_age = NA_real_,
+    registry_birth_value = NA_character_, record_dx_date = NA_character_, record_histology = NA_character_,
+    record_is_hl = NA, dob_DEMOGRAPHIC = NA_character_, age_from_DEMOGRAPHIC_at_record_dx = NA_real_,
+    dob_source = as.character(neg_x$dob_source), dob_value = as.character(neg_x$dob_value),
+    dx_kind = as.character(neg_x$dx_kind), dx_source = as.character(neg_x$dx_source),
+    dx_date = as.character(neg_x$dx_date), stringsAsFactors = FALSE)
+}
+neg_rows <- rbind(neg_reg_rows, neg_date_rows)
+if (is.null(neg_rows)) {
+  neg_rows <- data.frame(note = "No negative ages found in this run.", stringsAsFactors = FALSE)
+} else {
+  neg_rows <- neg_rows[order(neg_rows$ID, neg_rows$registry_table, neg_rows$record_dx_date), ]
+  if (!all(neg_rows$ID %in% neg_ids))
+    stop("[R218.1] Negative_age_rows lists a patient who is not flagged negative_age; check dobd_negative_rows()")
+}
+
 # ---- 6. aggregates ----------------------------------------------------------------------------------------
 agg <- dobd_aggregate(entries, pairs, flags, neg, all_ids, cohort_ids)
 for (nm in names(agg)) {
@@ -310,15 +361,17 @@ out_int <- file.path("output", "internal", glue("dob_discrepancy_table_{RUN_DATE
 key_int <- rbind(
   data.frame(Field = c("WARNING", "Sheets", "DOB_long columns"), Value = c(
     "PATIENT-LEVEL file (IDs, birth dates, diagnosis dates). It must stay on /blue. Never copy it out of HiPerGator or into git.",
-    "KEY; Patients_wide (one row per listed patient); DOB_long (ID, dob_source, source, dob_value, value_type); DxDate_long (ID, dx_source, dx_date, is_hl_record).",
+    "KEY; Patients_wide (one row per listed patient); DOB_long (ID, dob_source, source, dob_value, value_type); DxDate_long (ID, dx_source, dx_date, is_hl_record); Negative_age_rows (one row per registry record with a recorded age below zero, with that record's SOURCE, diagnosis date, histology and the age the DEMOGRAPHIC birth date gives on that date; plus one row per birth-date and diagnosis-date pair where the diagnosis is before the birth).",
     "DOB_long: dob_source = table the birth value was read from (DEMOGRAPHIC, TUMOR_REGISTRY1/2/3). source = data-partner SOURCE column on the same row of that table (blank or missing = NA). One row per distinct (ID, dob_source, source, dob_value); the same value under two SOURCE values is two rows. Sorted by ID, dob_source (DEMOGRAPHIC, TUMOR_REGISTRY1, TUMOR_REGISTRY2, TUMOR_REGISTRY3), source, dob_value."),
     stringsAsFactors = FALSE),
   run_info, defs)
-write_wb(list(KEY = key_int, Patients_wide = wide, DOB_long = dob_long, DxDate_long = dx_long_out), out_int)
+write_wb(list(KEY = key_int, Patients_wide = wide, DOB_long = dob_long, DxDate_long = dx_long_out,
+              Negative_age_rows = neg_rows), out_int)
+message(glue("Negative_age_rows rows {age_fmt_n(nrow(neg_rows))}"))
 message(glue("DOB_long rows {age_fmt_n(nrow(dob_long))}"))
 message("DOB_long rows by dob_source x source (1-10 shown as <11):")
 for (i in seq_len(nrow(dob_src_tbl))) message("  ", dob_src_tbl$dob_source[i], " | ", dob_src_tbl$source[i], " | ", dob_src_tbl$rows[i])
-message(glue("  wrote {out_int} (4 sheets; patient-level, keep on /blue)"))
+message(glue("  wrote {out_int} (5 sheets; patient-level, keep on /blue)"))
 
 out_agg <- file.path("output", glue("218_1_dob_discrepancy_summary_{RUN_DATE}.xlsx"))
 key_agg <- rbind(
