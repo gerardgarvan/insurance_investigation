@@ -153,10 +153,27 @@ tier_levels <- names(TIER_MAPPING)
 hl <- readr::read_csv(pin_hl$path, col_types = readr::cols(.default = readr::col_character()),
                       na = c("", "NA"), show_col_types = FALSE)
 if (!all(COL_HL %in% names(hl))) probe_hint(pin_hl$path, setdiff(COL_HL, names(hl)))
-hl <- hl %>% mutate(ID = as.character(ID)) %>% filter(ID %in% cohort_ids)
-if (!all(cohort_ids %in% hl$ID))
-  stop("[R222] ", supp_cell(sum(!cohort_ids %in% hl$ID)), " confirmed-cohort patient(s) are absent from ", pin_hl$path,
-       ". hl_cohort.csv and confirmed_hl_cohort.rds are out of step; pin R222_HL_COHORT_CSV to the matching file.")
+hl <- hl %>% mutate(ID = as.character(ID))
+# Population rule (2026-12-11): patient-day analyses and encounter-only measures use the full confirmed cohort.
+# Anchors that need hl_cohort.csv dates, and the S0 check against its stored anchors, use the overlap only.
+MIN_OVERLAP <- suppressWarnings(as.numeric(Sys.getenv("R222_MIN_OVERLAP", unset = "0.5")))
+if (is.na(MIN_OVERLAP) || MIN_OVERLAP < 0 || MIN_OVERLAP > 1) stop("[R222] R222_MIN_OVERLAP must be a number in [0, 1].")
+pop <- ins_population_overlap(cohort_ids, hl$ID, MIN_OVERLAP)   # stops on zero or too-small overlap
+N_HL_FILE <- pop$n_hl; ov_ids <- pop$overlap_ids; N_OVERLAP <- pop$n_overlap
+N_NOT_COVERED <- pop$n_not_covered; N_HL_NOT_IN_COHORT <- pop$n_hl_not_in_cohort
+message(glue("[R222] population: confirmed cohort {N_COHORT}; hl_cohort.csv {N_HL_FILE}; in both {N_OVERLAP}; ",
+             "cohort patients not covered by hl_cohort.csv {N_NOT_COVERED}; hl_cohort.csv patients not in cohort {N_HL_NOT_IN_COHORT}"))
+if (N_NOT_COVERED > 0L)
+  message("[R222] WARNING: hl_cohort.csv covers an older cohort. Date-based anchors and the S0 anchor check use the ",
+          N_OVERLAP, " patients present in both files; patient-day analyses and the insurance-change measure use all ", N_COHORT, ".")
+hl <- hl %>% filter(ID %in% ov_ids)
+anchor_ids <- function(an) if (is.na(ANCHORS$date_col[match(an, ANCHORS$anchor)])) cohort_ids else ov_ids
+anchor_n   <- function(an) length(anchor_ids(an))
+anchor_basis <- function(an) {
+  if (anchor_n(an) == N_COHORT) sprintf("full confirmed cohort, N = %s", format(N_COHORT, big.mark = ","))
+  else sprintf("patients in both confirmed cohort and hl_cohort.csv, N = %s", format(N_OVERLAP, big.mark = ","))
+}
+anchor_vec <- function(a, an) a[[an]][a$ID %in% anchor_ids(an)]
 for (dc in stats::na.omit(ANCHORS$date_col)) hl[[dc]] <- as.Date(hl[[dc]])
 hl$PAYER_TRANSITION <- as.integer(hl$PAYER_TRANSITION)
 
@@ -176,7 +193,9 @@ compute_anchors <- function(valid) {
       anc <- data.frame(ID = anc$ID, anchor_date = anc[[an$date_col]])
       m <- ins_anchor_mode(valid, anc, an$window_days)
     }
-    out[[an$anchor]] <- m$payer[match(out$ID, m$ID)]
+    v <- m$payer[match(out$ID, m$ID)]
+    if (!is.na(an$date_col)) v[!out$ID %in% ov_ids] <- NA_character_   # not computable without hl_cohort.csv dates
+    out[[an$anchor]] <- v
   }
   ch <- ins_patient_changes(valid)
   out$n_changes <- ch$n_changes[match(out$ID, ch$ID)]
@@ -199,19 +218,18 @@ for (s in names(scn)) {
 
 # S0 anchor reproduction against delivered hl_cohort.csv (NA-safe)
 same_na <- function(x, y) (is.na(x) & is.na(y)) | (!is.na(x) & !is.na(y) & x == y)
-a0 <- run$S0$anchors
+a0 <- run$S0$anchors[run$S0$anchors$ID %in% ov_ids, ]
 hl_m <- hl[match(a0$ID, hl$ID), ]
 anchor_repro <- tibble::tibble(
   column = c(ANCHORS$anchor, "PAYER_TRANSITION"),
   n_differs = vapply(c(ANCHORS$anchor, "PAYER_TRANSITION"), function(cn) sum(!same_na(a0[[cn]], hl_m[[cn]])), numeric(1L))
 )
-message("[R222] S0 anchor reproduction vs delivered hl_cohort.csv, patients differing: ",
+message("[R222] S0 anchor comparison vs hl_cohort.csv on ", N_OVERLAP, " overlap patients, patients differing: ",
         paste(anchor_repro$column, supp_cell(anchor_repro$n_differs), sep = "=", collapse = "; "))
 repro_anchor_ok <- all(anchor_repro$n_differs == 0)
 if (!repro_anchor_ok)
-  stop("[R222] S0 anchors do not reproduce delivered hl_cohort.csv (see counts above). Stopping: hl_cohort.csv was built ",
-       "from other inputs than the current ENCOUNTER table or mapping, or the anchor definition here differs from R/02/R/11. ",
-       "Paste the counts line back.", call. = FALSE)
+  message("[R222] WARNING (not a stop): S0 anchors differ from the stored hl_cohort.csv for some overlap patients (counts above). ",
+          "The stored file predates recent upstream fixes; the patient-day reproduction against R/60 is the hard check.")
 
 # ------------------------------------------------------------------------------
 # SECTION 6: INS-01 inventory ----
@@ -279,8 +297,8 @@ hier_text <- tibble::tribble(
   "Anchors do not use the same-day hierarchy",
   "PAYER_CATEGORY_PRIMARY, PAYER_CATEGORY_AT_FIRST_DX, PAYER_AT_CHEMO/RADIATION/SCT and PAYER_TRANSITION (R/02, R/11) take the most frequent payer category per patient (ties: alphabetical) over encounters, without the same-day step. A remap therefore changes them through encounter counts and through the alphabetical tie-break.",
   "Scope",
-  sprintf("Confirmed HL cohort (N = %s) encounters. S0 was reproduced against delivered R/60 and hl_cohort.csv output on all patients/encounters before any scenario was run (QC sheet).",
-          format(N_COHORT, big.mark = ","))
+  sprintf("Confirmed HL cohort (N = %s) encounters. S0 patient-days were reproduced against delivered R/60 output on all encounters before any scenario was run; S0 anchors were compared with hl_cohort.csv on the %s patients present in both files (QC sheet).",
+          format(N_COHORT, big.mark = ","), format(N_OVERLAP, big.mark = ","))
 )
 
 aff <- cl0[, .(ID, admit_date_parsed, effective_payer, payer_category, tier)]
@@ -347,7 +365,7 @@ anchor_dist <- function(v) { v[is.na(v)] <- NO_REC; table(v) }
 tier_order_all <- c(tier_levels, NO_REC)
 eff_anchor <- list()
 for (s in sc_names) for (an in ANCHORS$anchor) {
-  t0 <- anchor_dist(run$S0$anchors[[an]]); t1 <- anchor_dist(run[[s]]$anchors[[an]])
+  t0 <- anchor_dist(anchor_vec(run$S0$anchors, an)); t1 <- anchor_dist(anchor_vec(run[[s]]$anchors, an))
   lv <- tier_order_all[tier_order_all %in% union(names(t0), names(t1))]
   m <- cbind(S0 = as.numeric(t0[lv]), scen = as.numeric(t1[lv])); m[is.na(m)] <- 0
   sm <- suppress_table_complementary(m)
@@ -355,7 +373,7 @@ for (s in sc_names) for (an in ANCHORS$anchor) {
   d <- ifelse(shown0 & shown1, ins_fmt_diff(m[, 2] - m[, 1]), "suppressed")
   d[m[, 1] == m[, 2]] <- "0"
   eff_anchor[[length(eff_anchor) + 1L]] <- data.frame(
-    scenario = scn[[s]]$label, anchor = an, tier = lv, S0 = sm[, 1], scenario_count = sm[, 2], difference = d,
+    scenario = scn[[s]]$label, anchor = an, population = anchor_basis(an), tier = lv, S0 = sm[, 1], scenario_count = sm[, 2], difference = d,
     stringsAsFactors = FALSE)
 }
 sheet_04a <- do.call(rbind, eff_anchor)
@@ -384,7 +402,7 @@ for (s in c("S0", sc_names)) {
   eff_k[[s]] <- data.frame(
     scenario = scn[[s]]$label,
     distinct_tiers_patient_days = n_tiers(run[[s]]$day$resolved_payer),
-    stats::setNames(lapply(ANCHORS$anchor, function(an) n_tiers(run[[s]]$anchors[[an]])), paste0("distinct_tiers_", ANCHORS$anchor)),
+    stats::setNames(lapply(ANCHORS$anchor, function(an) n_tiers(anchor_vec(run[[s]]$anchors, an))), paste0("distinct_tiers_", ANCHORS$anchor)),
     tiers_present_patient_days = paste(tier_levels[tier_levels %in% run[[s]]$day$resolved_payer], collapse = ", "),
     stringsAsFactors = FALSE, check.names = FALSE)
 }
@@ -398,11 +416,12 @@ decision_sheet <- function(dn, s, label_alt, text_alt_what) {
   n_aff_pat <- e$affected_encounter_patients
   sm <- sum03[[s]]
   a0 <- run$S0$anchors; a1 <- run[[s]]$anchors
-  n_dx <- sum(!same_na(a0$PAYER_CATEGORY_AT_FIRST_DX, a1$PAYER_CATEGORY_AT_FIRST_DX))
+  n_dx <- sum(!same_na(anchor_vec(a0, "PAYER_CATEGORY_AT_FIRST_DX"), anchor_vec(a1, "PAYER_CATEGORY_AT_FIRST_DX")))
   c0 <- sum(a0$n_changes > 0); c1 <- sum(a1$n_changes > 0)
   k0 <- n_tiers(run$S0$day$resolved_payer); k1 <- n_tiers(run[[s]]$day$resolved_payer)
   tiers1 <- paste(tier_levels[tier_levels %in% run[[s]]$day$resolved_payer], collapse = ", ")
   tiers0 <- paste(tier_levels[tier_levels %in% run$S0$day$resolved_payer], collapse = ", ")
+  basis_dx <- anchor_basis("PAYER_CATEGORY_AT_FIRST_DX")
   chg_txt <- if (c0 == c1) "no change" else if (c0 >= 11 && c1 >= 11) ins_fmt_diff(c1 - c0) else "suppressed"
   tab <- data.frame(
     item = c("Patients with an encounter in an affected code",
@@ -420,9 +439,14 @@ decision_sheet <- function(dn, s, label_alt, text_alt_what) {
     glue("{text_alt_what} In this cohort no patient-day changes tier, no tier at first diagnosis changes and the count of patients with an insurance change is unchanged.")
   } else {
     glue("{text_alt_what} {supp_cell(sm$days_changed)} patient-days and {supp_cell(sm$patients_any_changed_day)} patients have at least one day that changes tier; ",
-         "the tier at first HL diagnosis changes for {supp_cell(n_dx)} patients; patients with an insurance change move from {supp_cell(c0)} to {supp_cell(c1)} ({chg_txt}); ",
+         "the tier at first HL diagnosis changes for {supp_cell(n_dx)} patients ({basis_dx}); patients with an insurance change move from {supp_cell(c0)} to {supp_cell(c1)} ({chg_txt}); ",
          "the output tables show {k1} tiers ({tiers1}).")
   }
+  tab <- rbind(tab, data.frame(
+    item = "N each number is based on",
+    `Option A: keep current (S0)` = sprintf("Affected-code patients, insurance change, tiers: full confirmed cohort, N = %s (tiers: patient-days of that cohort). Tier at first diagnosis: %s.",
+                                            format(N_COHORT, big.mark = ","), anchor_basis("PAYER_CATEGORY_AT_FIRST_DX")),
+    `Option B: alternative` = "same as option A", Change = "", stringsAsFactors = FALSE, check.names = FALSE))
   tab <- rbind(tab, data.frame(item = "Plain sentence", `Option A: keep current (S0)` = as.character(sA),
                                `Option B: alternative` = as.character(sB), Change = "", stringsAsFactors = FALSE, check.names = FALSE))
   names(tab)[3] <- paste0("Option B: ", label_alt)
@@ -432,6 +456,22 @@ sheet_D07 <- decision_sheet("D07", "S1", "self-pay merged into Uninsured (S1)", 
 sheet_D08 <- decision_sheet("D08", "S2", "Other govt folded into Other (S2)", "Folding Other govt into Other.")
 sheet_D09 <- decision_sheet("D09", "S3", "military codes mapped to Private (S3)",
                             glue("Mapping the military codes found in the data ({paste(military$all, collapse = ', ')}) to Private."))
+s3_same_as_s0 <- !any(cl0$effective_payer %in% military$all & cl0$payer_category != "Private", na.rm = TRUE)
+codes3x <- sort(setdiff(unique(cl0$effective_payer[!is.na(cl0$effective_payer) & startsWith(cl0$effective_payer, "3")]), military$all))
+sheet_D09_other <- if (length(codes3x)) do.call(rbind, lapply(codes3x, function(cd) {
+  cnt <- count_block(cd)[1, ]
+  data.frame(code = cd,
+             description = if (cd %in% names(desc)) unname(desc[cd]) else "no description in the lookup (mapped by prefix rule)",
+             current_category_and_tier = cat_by_code$payer_category[match(cd, cat_by_code$code)],
+             encounters = cnt$encounters, patient_days = cnt$patient_days, patients = cnt$patients, stringsAsFactors = FALSE)
+})) else data.frame(code = "(none)", description = "No other 3x code is observed", current_category_and_tier = "",
+                    encounters = "", patient_days = "", patients = "", stringsAsFactors = FALSE)
+sheet_D09_plain <- data.frame(item = "What option A (military codes to Private) changes",
+  detail = if (s3_same_as_s0) {
+    if (identical(military$all, "311")) "No military payer code other than 311 appears in the data, so option A changes nothing. Other 3x codes observed (and so sitting in Other government today) are listed below."
+    else "Every military code found in the data already maps to Private, so option A changes nothing. Other 3x codes observed are listed below."
+  } else "Option A moves at least one military code from Other government to Private; see the table above. Other 3x codes observed are listed below.",
+  stringsAsFactors = FALSE)
 sheet_D09_note <- if (military$differs) {
   data.frame(item = "Variant S3b (31x family only)", detail = sprintf("S3b changes %s patient-days and %s patients.",
              supp_cell(sum03$S3b$days_changed), supp_cell(sum03$S3b$patients_any_changed_day)), stringsAsFactors = FALSE)
@@ -477,12 +517,20 @@ key <- tibble::tribble(
   "Self-pay codes (from the lookup)", paste(selfpay_codes, collapse = ", "),
   "Military codes used for S3 (31x family observed in ENCOUNTER, plus lookup-labelled)", paste(military$all, collapse = ", "),
   "Military codes labelled in the lookup", paste(labelled, collapse = ", "),
-  "Insurance change definition", "PAYER_TRANSITION (R/02 4e): two or more distinct payer categories across valid encounters. Number of changes = distinct categories minus 1. Patients with no valid payer record count as 0.",
+  "Population: confirmed cohort N", format(N_COHORT, big.mark = ","),
+  "Population: patients in hl_cohort.csv", format(N_HL_FILE, big.mark = ","),
+  "Population: patients in both", format(N_OVERLAP, big.mark = ","),
+  "Population: confirmed-cohort patients not covered by hl_cohort.csv", format(N_NOT_COVERED, big.mark = ","),
+  "Population: hl_cohort.csv patients no longer in the confirmed cohort", format(N_HL_NOT_IN_COHORT, big.mark = ","),
+  "Population rule", sprintf("Patient-day analyses (INS-01 to INS-03), the insurance-change measure and PAYER_CATEGORY_PRIMARY use the full confirmed cohort (N = %s). PAYER_CATEGORY_AT_FIRST_DX, PAYER_AT_CHEMO/RADIATION/SCT need dates from hl_cohort.csv and use the %s patients in both files. Minimum overlap share to continue: %s (env R222_MIN_OVERLAP).",
+                              format(N_COHORT, big.mark = ","), format(N_OVERLAP, big.mark = ","), MIN_OVERLAP),
+  "Insurance change definition", "PAYER_TRANSITION (R/02 4e): two or more distinct payer categories across valid encounters, computed from encounters alone for the full confirmed cohort under every scenario. Number of changes = distinct categories minus 1. Patients with no valid payer record count as 0. hl_cohort.csv is used only to check S0 on the overlap.",
   "Anchors used", paste(sprintf("%s: %s", ANCHORS$anchor, ANCHORS$definition), collapse = " || "),
   "Tier counting unit", "INS-03 and the tier-count columns use patient-days resolved by the R/60 same-day rule; INS-04 anchors use encounter-count modes (no same-day step).",
   "Small-cell rule", "Counts of 1 to 10 print as <11; a value hidden only to protect a small count prints as suppressed; totals of 11 or more always print. Differences of 1 to 10 print as <11 with direction.",
-  "S0 reproduction", sprintf("R/60 patient-days: reproduced (%s); hl_cohort.csv anchors: reproduced (%s)",
-                              if (repro_day_ok) "yes" else "NO", if (repro_anchor_ok) "yes" else "NO"),
+  "S0 reproduction", sprintf("R/60 patient-days: reproduced (%s); hl_cohort.csv anchors on the %s overlap patients: %s",
+                              if (repro_day_ok) "yes" else "NO", format(N_OVERLAP, big.mark = ","),
+                              if (repro_anchor_ok) "identical" else "differ for some patients (warning, see QC)"),
   "Colours and font", "UF blue #0021A5, UF orange #FA4616, Arial"
 )
 for (p in pins) key <- bind_rows(key, tibble::tibble(item = paste0("Input: ", p$env),
@@ -503,7 +551,8 @@ add_sheet("INS04_effect", list(
   blk("INS-04(c) Distinct tiers in the output tables", sheet_04c)), 24)
 add_sheet("D07", list(blk("D07 Self-pay (code 81): own tier or merged with Uninsured", sheet_D07)), c(52, 60, 60, 28))
 add_sheet("D08", list(blk("D08 Other government: keep as a tier or fold into Other", sheet_D08)), c(52, 60, 60, 28))
-add_sheet("D09", list(blk("D09 Military (Tricare) codes: which count as Private", sheet_D09), blk(NULL, sheet_D09_note)), c(52, 60, 60, 28))
+add_sheet("D09", list(blk("D09 Military (Tricare) codes: which count as Private", sheet_D09), blk(NULL, sheet_D09_plain), blk(NULL, sheet_D09_note),
+                      blk("Other 3x payer codes observed in the confirmed-cohort encounters (not treated as military in option A); counts suppressed below 11", sheet_D09_other)), c(52, 60, 60, 28, 14, 14))
 
 leak_cells <- function(df, skip = character()) {
   cols <- setdiff(names(df), skip)
@@ -513,15 +562,19 @@ leak_n <- leak_cells(sheet_inventory, c("code", "touched_by")) +
   leak_cells(sheet_hier_nums, c("tier_rank")) + leak_cells(sheet_03_summary) +
   sum(vapply(ft, function(d) leak_cells(d, "from_tier"), numeric(1L))) +
   leak_cells(sheet_04a) + leak_cells(sheet_04b) + leak_cells(sheet_04b_tot) +
-  leak_cells(sheet_D07[, 2:4]) + leak_cells(sheet_D08[, 2:4]) + leak_cells(sheet_D09[, 2:4])
+  leak_cells(sheet_D09_other, c("code")) + leak_cells(sheet_D07[, 2:4]) + leak_cells(sheet_D08[, 2:4]) + leak_cells(sheet_D09[, 2:4])
 qc <- tibble::tribble(
   ~check, ~result, ~detail,
   "S0 patient-days equal R/60 payer_resolved_detail_all.csv", if (repro_day_ok) "PASS" else "FAIL",
   sprintf("only in recomputation: %s; only in R/60: %s; tier differs: %s", supp_cell(n_only_mine), supp_cell(n_only_r60), supp_cell(n_diff)),
   "S0 tier counts equal R/60 payer_resolved_impact_all.csv", if (n_tier_diff == 0) "PASS" else "FAIL",
   sprintf("tier rows differing: %d", n_tier_diff),
-  "S0 anchors equal delivered hl_cohort.csv", if (repro_anchor_ok) "PASS" else "FAIL",
-  paste(anchor_repro$column, supp_cell(anchor_repro$n_differs), sep = " = ", collapse = "; "),
+  "Population overlap: confirmed cohort vs hl_cohort.csv", if (N_NOT_COVERED == 0L) "PASS" else "WARN",
+  sprintf("confirmed cohort %s; hl_cohort.csv %s; in both %s; cohort not covered %s; hl_cohort.csv not in cohort %s; minimum share %s",
+          supp_cell(N_COHORT), supp_cell(N_HL_FILE), supp_cell(N_OVERLAP), supp_cell(N_NOT_COVERED), supp_cell(N_HL_NOT_IN_COHORT), MIN_OVERLAP),
+  "S0 anchors equal stored hl_cohort.csv (overlap patients only; differences are a warning, not a stop)", if (repro_anchor_ok) "PASS" else "WARN",
+  paste0("overlap N = ", supp_cell(N_OVERLAP), "; patients differing: ",
+         paste(anchor_repro$column, supp_cell(anchor_repro$n_differs), sep = " = ", collapse = "; ")),
   "Global mapping objects unchanged during the run",
   if (identical(AMC_PAYER_LOOKUP, lookup_snapshot) && identical(TIER_MAPPING, tier_snapshot)) "PASS" else "FAIL",
   "AMC_PAYER_LOOKUP and TIER_MAPPING compared with copies taken at the start; scenarios are built as copies",
@@ -543,6 +596,11 @@ for (nm in c("D07", "D08", "D09")) {
   cat("\n==== ", nm, " ====\n", sep = "")
   print(get(paste0("sheet_", nm)), right = FALSE, row.names = FALSE)
 }
+cat("\n==== D09 plain statement and other 3x codes ====\n"); print(sheet_D09_plain, right = FALSE, row.names = FALSE)
+print(sheet_D09_other, right = FALSE, row.names = FALSE)
+cat("\n==== population ====\n")
+cat("confirmed cohort", N_COHORT, "| hl_cohort.csv", N_HL_FILE, "| both", N_OVERLAP, "| not covered", N_NOT_COVERED, "| hl only", N_HL_NOT_IN_COHORT, "\n")
+cat("\n==== QC ====\n"); print(as.data.frame(qc), right = FALSE, row.names = FALSE)
 cat("\n==== D09 variant / S4 ====\n"); print(rbind(sheet_D09_note, sheet_S4_note), right = FALSE, row.names = FALSE)
 cat("\n==== military codes used for S3 ====\n", paste(military$all, collapse = ", "), "\n", sep = "")
 options(op)

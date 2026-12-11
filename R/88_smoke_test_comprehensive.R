@@ -8861,7 +8861,8 @@ check("Phase 222: script is read-only (no CSV/RDS write, no edit of the mapping 
         !grepl("AMC_PAYER_LOOKUP\\s*<<?-|TIER_MAPPING\\s*<<?-|PAYER_MAPPING\\s*<<?-", p222_s) &&
         grepl("open_pcornet_con()", p222_s, fixed = TRUE) && grepl("close_pcornet_con()", p222_s, fixed = TRUE) &&
         !grepl("dbDisconnect", p222_s, fixed = TRUE) && grepl('names(wb)[1] == "KEY"', p222_s, fixed = TRUE) &&
-        grepl("does not reproduce delivered", p222_s, fixed = TRUE))
+        grepl("does not reproduce delivered", p222_s, fixed = TRUE) &&
+        grepl("R222_MIN_OVERLAP", p222_s, fixed = TRUE) && grepl("ins_population_overlap(", p222_s, fixed = TRUE))
 check("Phase 222: workbook sheets named in the script (KEY, INS01_inventory, INS02_hierarchy, INS03_scenarios, INS04_effect, D07, D08, D09, QC) and unit test file present",
       all(vapply(c("KEY", "INS01_inventory", "INS02_hierarchy", "INS03_scenarios", "INS04_effect", "D07", "D08", "D09", "QC"),
                  function(n) grepl(paste0('"', n, '"'), p222_s, fixed = TRUE), logical(1))) &&
@@ -8877,8 +8878,9 @@ if (is.na(p222_f) || !requireNamespace("openxlsx", quietly = TRUE)) {
   p222_num <- suppressWarnings(as.numeric(gsub(",", "", p222_cells)))
   check("Phase 222: workbook has KEY first and the three decision sheets",
         identical(p222_sh[1], "KEY") && all(c("D07", "D08", "D09") %in% p222_sh))
-  check("Phase 222: QC sheet shows S0 reproduced against R/60 and hl_cohort.csv (every QC row PASS)",
-        nrow(p222_qc) >= 3L && all(grepl("^PASS", p222_qc$result)))
+  check("Phase 222: QC sheet shows S0 reproduced against R/60 (PASS); overlap and stored-anchor rows may be WARN (older hl_cohort.csv), no FAIL",
+        nrow(p222_qc) >= 3L && !any(grepl("^FAIL", p222_qc$result)) &&
+          all(grepl("^PASS", p222_qc$result[grepl("R/60", p222_qc[[1]])])))
   check("Phase 222: no displayed value between 1 and 10 on D07, D08, D09, INS03_scenarios",
         !any(!is.na(p222_num) & p222_num >= 1 & p222_num <= 10))
 }

@@ -60,3 +60,31 @@ Paste back:
 
 ## Regression
 - Full local suite (`tools/rcheck.sh test`, 54 files): 4 failures, all in `test-205-regimen-dict.R` (lines 181-203, regimen classification for brentuximab / immunotherapy). That code path does not touch payer code; not re-run at baseline here. 0 errors; 0 failures in the 222 file. Report separately from this plan.
+
+## Note 2026-12-11: first HiPerGator run, hl_cohort.csv covers an older cohort (ds_A2)
+
+- Run reached the anchor step: confirmed cohort N = 9,179; ENCOUNTER rows 1,983,780; cohort encounters 1,933,783.
+- S0 vs R/60: 1,017,029 patient-days, 0 differences (hard check passed).
+- Only military code observed: `311` (31x family and lookup-labelled give the same set, no S3b). Self-pay code in lookup: `81`.
+- Stopped because 547 confirmed-cohort patients are absent from `output/cohort/hl_cohort.csv`.
+- Schema probe `.planning/schemas/222_schema_20261211.md` was written on HiPerGator and is not in this working copy (not invented here). Facts from it: `hl_cohort.csv` has 8,770 rows (one per ID), 97 columns, incl. `PAYER_CATEGORY_PRIMARY`, `PAYER_CATEGORY_AT_FIRST_DX`, `PAYER_TRANSITION`, `PAYER_AT_CHEMO`, `PAYER_AT_RADIATION`, `PAYER_AT_SCT`, `first_hl_dx_date`, `FIRST_CHEMO_DATE`, `FIRST_RADIATION_DATE`, `FIRST_SCT_DATE`, `SOURCE`. It is the R/14 file from before the v3.15/v3.16 cohort rule; regenerated only after the chain rerun (Phase 220, on hold).
+- Change: no stop on this mismatch. Population rule:
+  - Full confirmed cohort: INS-01 to INS-03, insurance-change measure (`PAYER_TRANSITION` definition, computed from encounters alone), `PAYER_CATEGORY_PRIMARY`.
+  - Overlap (in both files): `PAYER_CATEGORY_AT_FIRST_DX`, `PAYER_AT_CHEMO/RADIATION/SCT` (need hl_cohort.csv dates), and the S0 anchor check.
+  - Stop only if overlap is zero or below `R222_MIN_OVERLAP` (default 0.5) of the cohort (`ins_population_overlap()` in utils_insurance_scenarios.R).
+  - S0 anchor differences vs stored file: per-anchor counts on the QC sheet, WARN not stop.
+  - KEY lists the five population counts; anchor sheets carry a `population` column; D07/D08/D09 carry an "N each number is based on" row.
+  - D09 states plainly when option A changes nothing and lists other 3x codes with descriptions and suppressed counts.
+- Tests: `test-222-insurance-scenarios.R` (overlap case, encounter-only change measure); R/88 Phase 222 checks updated (WARN allowed on overlap/stored-anchor QC rows).
+
+### Assumptions (headless run)
+- The insurance-change measure was already computed from encounters alone; no hl_cohort.csv field needed for it.
+- "Other 3x codes" = effective payer codes starting with `3`, not in the military set.
+
+### HiPerGator steps
+```r
+module load R/4.5
+R --no-save
+source("R/222_insurance_decision_scenarios.R", local = new.env(parent = globalenv()))
+```
+Paste back: the `[R222] population:` line, the `S0 anchor comparison` line, and the console blocks printed at the end (`==== D09 plain statement and other 3x codes ====`, `==== population ====`, `==== QC ====`). On error: the message plus about 20 lines.

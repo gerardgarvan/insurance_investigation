@@ -188,3 +188,21 @@ test_that("lookup descriptions come from the config comments; military label fou
   expect_identical(ins_lookup_military_labelled(desc), "311")
   expect_false(grepl("^Department of Veterans", desc[["311"]]))
 })
+
+test_that("population overlap: anchor file lacking some cohort patients is allowed; empty or small overlap stops", {
+  coh <- paste0("p", 1:10)
+  ok <- ins_population_overlap(coh, c(paste0("p", 1:8), "x1", "x2", "x3"), 0.5)
+  expect_equal(c(ok$n_cohort, ok$n_hl, ok$n_overlap, ok$n_not_covered, ok$n_hl_not_in_cohort), c(10, 11, 8, 2, 3))
+  expect_setequal(ok$overlap_ids, paste0("p", 1:8))
+  expect_error(ins_population_overlap(coh, paste0("p", 1:4), 0.5), "only 4 of 10")
+  expect_error(ins_population_overlap(coh, c("x1", "x2"), 0.5), "only 0 of 10")
+  expect_equal(ins_population_overlap(coh, paste0("p", 1:4), 0.4)$n_overlap, 4L)
+})
+
+test_that("insurance-change measure needs encounters only; PAYER_CATEGORY_PRIMARY mode needs no anchor dates", {
+  e <- rbind(enc_row("a", D1, "81"), enc_row("a", D2, "8"), enc_row("b", D1, "2"))
+  cl <- ins_classify(e, scn$S0); cl <- cl[!is.na(cl$effective_payer), ]
+  ch <- ins_patient_changes(cl)
+  expect_equal(ch$PAYER_TRANSITION[ch$ID == "a"], 1L)
+  expect_equal(nrow(ins_anchor_mode(cl)), 2L)
+})

@@ -167,3 +167,17 @@ ins_lookup_descriptions <- function(config_path = here::here("R", "00_config.R")
 ins_lookup_military_labelled <- function(desc, pattern = "tricare|champus|military|defense") {
   sort(names(desc)[grepl(pattern, desc, ignore.case = TRUE)])
 }
+
+#' Population counts for the anchor analyses (Phase 222, 2026-12-11).
+#' Anchors that need hl_cohort.csv run on the overlap; stops only when the overlap is empty or below `min_overlap`
+#' of the confirmed cohort. Returns counts and the overlap IDs.
+ins_population_overlap <- function(cohort_ids, hl_ids, min_overlap = 0.5) {
+  cohort_ids <- unique(as.character(cohort_ids)); hl_ids <- unique(as.character(hl_ids))
+  ov <- intersect(cohort_ids, hl_ids)
+  if (length(ov) == 0L || length(ov) / length(cohort_ids) < min_overlap)
+    stop("[R222] only ", length(ov), " of ", length(cohort_ids), " confirmed-cohort patients are in hl_cohort.csv (minimum share ",
+         min_overlap, ", env R222_MIN_OVERLAP). Pin R222_HL_COHORT_CSV to the matching file.", call. = FALSE)
+  list(n_cohort = length(cohort_ids), n_hl = length(hl_ids), n_overlap = length(ov),
+       n_not_covered = length(cohort_ids) - length(ov), n_hl_not_in_cohort = length(setdiff(hl_ids, cohort_ids)),
+       overlap_ids = ov)
+}
