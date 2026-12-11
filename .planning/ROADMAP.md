@@ -1372,3 +1372,56 @@ Plans:
 | 219. Cohort Rules | 0/? | Not planned | - |
 | 220. Rerun Chain + AC Hand-off | 0/? | Not planned | - |
 | 221. AM Write-back | 0/? | Not planned | - |
+
+---
+
+### v3.17 Decision support: insurance tiers and ADI fallback (D07 to D10) (Active, started 2026-12-11)
+
+**Phase mapping (brief phase -> roadmap phase):** A -> 222, B -> 223, C -> 224. Brief: `.planning/prompts/MILESTONE_decision_support_d07_d10.md`. Highest existing phase was 221.
+
+**Milestone Goal:** Produce the numbers the team needs to decide D07 (self-pay tier), D08 (Other government tier), D09 (Tricare codes to Private) and D10 (ADI 5-digit fallback: unweighted median vs population-weighted average). Read-only; nothing delivered changes, no option is implemented.
+
+## Phases (v3.17)
+
+- [ ] **Phase 222: Insurance Scenarios (D07, D08, D09)** -- code inventory, hierarchy position, scenarios S0-S4, anchor effects, decision sheets (INS-01..INS-05)
+- [ ] **Phase 223: ADI Fallback Comparison (D10)** -- reach, weighted-file inputs, ZIP-level and patient-level comparison, decision sheet (ADI-01..ADI-05)
+- [ ] **Phase 224: Decision Summary and Checks** -- two-page summary with placeholders, R/88 checks (DOC-01, DOC-02); may fold into 222/223
+
+## Phase Details (v3.17)
+
+### Phase 222: Insurance Scenarios (D07, D08, D09) (brief Phase A)
+**Goal**: For each of D07/D08/D09, the team can see how many patient-days and patients change tier, and what that does to the analysed anchors and insurance-change counts.
+**Depends on**: Nothing
+**Requirements**: INS-01, INS-02, INS-03, INS-04, INS-05
+**Success Criteria**:
+  1. Scenario S0 reproduces delivered payer/tier numbers exactly, or the script stops
+  2. Workbook has KEY (leftmost, cohort N stated), inventory, hierarchy, scenario from-to, anchor, change, and decision sheets D07-D09; 1-10 shown `<11`
+  3. No mapping constant or delivered output changed
+**Plans**: TBD (not yet planned)
+
+### Phase 223: ADI Fallback Comparison (D10) (brief Phase B)
+**Goal**: The team can see how far the 5-digit fallback reaches and how much the weighted average differs from the unweighted median in value and in ADI category.
+**Depends on**: Nothing (stops at ADI-02 if the weighted ZIP5 file or its method cannot be found)
+**Requirements**: ADI-01, ADI-02, ADI-03, ADI-04, ADI-05
+**Success Criteria**:
+  1. Current ADI reproduced, or the script stops
+  2. KEY records weighted-file path, vintage, weight definition, missing handling
+  3. Decision sheet D10 with reach, change size, patients whose category changes
+**Plans**: TBD (not yet planned)
+
+### Phase 224: Decision Summary and Checks (brief Phase C)
+**Goal**: A short neutral summary and R/88 checks cover both scripts.
+**Depends on**: Phases 222, 223
+**Requirements**: DOC-01, DOC-02
+**Success Criteria**:
+  1. Two-page markdown with four decision sheets and count placeholders; no recommendation unless nobody changes category
+  2. R/88 checks skip cleanly when outputs are absent
+**Plans**: TBD (not yet planned)
+
+## Progress Table (v3.17)
+
+| Phase | Plans Complete | Status | Completed |
+|-------|----------------|--------|-----------|
+| 222. Insurance Scenarios | 0/? | Not planned | - |
+| 223. ADI Fallback Comparison | 0/? | Not planned | - |
+| 224. Decision Summary and Checks | 0/? | Not planned | - |

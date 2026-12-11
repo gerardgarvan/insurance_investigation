@@ -8,7 +8,11 @@ A standalone R-based exploration pipeline that loads raw PCORnet CDM CSV files f
 
 A working cohort filter chain that reads like a clinical protocol — with logged attrition at every step and clear payer-stratified visualizations showing how patients flow from enrollment through diagnosis to treatment.
 
-## Current Milestone: v3.16 Analytic Manual Conformance, Tumor Registry Diagnosis and Age Rules
+## Current Milestone: v3.17 Decision support: insurance tiers and ADI fallback (D07 to D10)
+
+**Goal:** Give the team the numbers to decide D07 (self-pay tier), D08 (Other government), D09 (Tricare codes) and D10 (ADI 5-digit fallback). Read-only; no option implemented, no default changed. Brief phases A-C = roadmap phases 222-224. Brief: `.planning/prompts/MILESTONE_decision_support_d07_d10.md`.
+
+### Concurrent milestone (active): v3.16 Analytic Manual Conformance, Tumor Registry Diagnosis and Age Rules
 
 **Goal:** Confirm rule by rule that the code matches the Analytic Manual and extract every open GG task; correct TR HL/NHL classification so no TR HL patient is excluded; fix the DOB source and apply >89 masking consistently; write it all back into the AM.
 

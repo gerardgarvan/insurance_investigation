@@ -271,3 +271,7 @@ Phase 197 — **COMPLETE 2026-11-12** (commit 7d76eed). All HiPerGator verificat
 - Phase 219 (v3.16): plan 219-01 incomplete. Helper utils_hl_dx_date.R, config switch HL_DX_DATE_RULE (TR_NHL_DECISION removed 2026-12-10: Final.Decision NHL = counted as NHL, excluded; rerun in Phase 220), R/47 and R/02 wiring, R/219 report, R/88 checks, tests (59) done locally. PENDING HIPERGATOR: run R/219 (steps in 219-01-SUMMARY.md). Downstream rerun is Phase 220.
 
 - Phase 221 (v3.16): plan 221-01 complete locally. Proposed AM updates docx, team questions, R/39 + R/88 + SCRIPT_INDEX registration, REFERENCE_MANUAL regenerated. Placeholders (EMM Final.Decision counts, range-code proposals, neither mapping, AM-R04 cohort counts) need HiPerGator output; see 221-01-SUMMARY.md.
+
+## v3.17 Status (2026-12-11)
+
+Milestone v3.17 (Decision support: insurance tiers and ADI fallback, D07 to D10) created headless from `.planning/prompts/MILESTONE_decision_support_d07_d10.md`. Brief phases A-C = roadmap phases 222-224 (highest existing phase was 221; inserted 218.1, 219.2, 219.3 not renumbered). No phase planned or executed. v3.16 requirements archived to milestones/v3.16-REQUIREMENTS.md (v3.16 remains active). Assumptions (headless run): next version = v3.17; REQUIREMENTS.md replaced per the v3.16 convention; ROADMAP hand-edited (no gsd-tools parse attempted); requirement IDs kept verbatim, so DOC-01/02 repeat v3.16 IDs in a different milestone.
