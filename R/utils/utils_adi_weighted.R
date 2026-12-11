@@ -74,6 +74,8 @@ adi_resolve_nhgis_pop_col <- function(nms, override = "") {
                "METDIVA", "NECTAA", "CNECTAA", "NECTADIVA", "UAA", "CDCURRA", "SLDUA", "SLDLA", "ZCTA5A", "SUBMCDA",
                "SDELMA", "SDSECA", "SDUNIA", "PUMAA", "BTTRA", "BTBGA", "NAME_E", "NAME_M", "GEOID", "GEO_ID")
   cand <- nms[!toupper(nms) %in% id_cols & !grepl("_M$", nms)]
+  # NHGIS 2020 P1 race table: U7B001 is total population (U7B002 + U7B009 = not Hispanic + Hispanic)
+  if (length(cand) != 1L && "U7B001" %in% nms && sum(grepl("^U7B[0-9]{3}$", nms)) > 1L) return("U7B001")
   if (length(cand) != 1L)
     stop("[R/118.1] NHGIS block-group file: expected exactly one population column, found ", length(cand),
          if (length(cand)) paste0(" (", paste(cand, collapse = ", "), ")") else "",
@@ -216,3 +218,28 @@ adi_zip5_fallback_lookup <- function(med_df, wtd_df, method = "pop_whole_wmean",
                                        if (med) ADI_SRC_MED_NOWT   else ADI_SRC_NA_NOWT))
   out
 }
+
+#' Sanity check for the NHGIS U7B series: U7B001 should equal U7B002 + U7B009 on every row.
+#' Skipped (returns NULL) when any of the three columns is absent or pop_col is not U7B001.
+#' @return list(n, n_mismatch) invisibly; warns with counts when any row differs
+adi_check_nhgis_u7b <- function(df, pop_col) {
+  if (!identical(pop_col, "U7B001") || !all(c("U7B001", "U7B002", "U7B009") %in% names(df))) return(invisible(NULL))
+  num <- function(x) suppressWarnings(as.numeric(gsub(",", "", as.character(x))))
+  a <- num(df$U7B001); b <- num(df$U7B002) + num(df$U7B009)
+  bad <- is.na(a) | is.na(b) | a != b
+  res <- list(n = length(a), n_mismatch = sum(bad))
+  if (res$n_mismatch > 0L)
+    warning("[R/118.1] U7B001 differs from U7B002 + U7B009 on ", format(res$n_mismatch, big.mark = ","), " of ",
+            format(res$n, big.mark = ","), " NHGIS rows", call. = FALSE)
+  else message("[R/118.1] NHGIS check: U7B001 = U7B002 + U7B009 on all ", format(res$n, big.mark = ","), " rows")
+  invisible(res)
+}
+
+#' Summary statistic over non-missing values; NA when fewer than 11 values remain (small-cell rule).
+adi_stat_ok <- function(x, f, digits = 2) {
+  x <- x[!is.na(x)]
+  if (length(x) >= 11L) round(f(x), digits) else NA_real_
+}
+
+#' Tier-4 encounters with no value under either method (new and old both missing).
+adi_n_no_value_either <- function(new, old) sum(is.na(new) & is.na(old))

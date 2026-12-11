@@ -89,7 +89,8 @@ test_that("GEOID is built from state, county, tract and block-group parts and pa
 test_that("population column resolution: one candidate resolves, several stop and list names", {
   nms <- c("GISJOIN", "YEAR", "STATE", "STATEA", "COUNTYA", "TRACTA", "BLKGRPA", "U7B001")
   expect_equal(adi_resolve_nhgis_pop_col(nms), "U7B001")
-  expect_error(adi_resolve_nhgis_pop_col(c(nms, "U7B002")), "exactly one population column.*U7B001, U7B002")
+  expect_equal(adi_resolve_nhgis_pop_col(c(nms, "U7B002", "U7B009")), "U7B001")           # U7B series: default total population
+  expect_error(adi_resolve_nhgis_pop_col(c(nms[-8], "X001", "X002")), "exactly one population column.*X001, X002")
   expect_equal(adi_resolve_nhgis_pop_col(c(nms, "U7B002"), override = "U7B002"), "U7B002")
   expect_error(adi_resolve_nhgis_pop_col(nms, override = "nope"), "not a column")
 })
@@ -140,4 +141,21 @@ test_that("config defaults", {
   expect_equal(ADI_ZIP5_FALLBACK_METHOD, "pop_whole_wmean")
   expect_equal(ADI_ZIP5_LOW_COVERAGE_RULE, "median")
   expect_equal(ADI_ZIP5_LOW_COVERAGE_FLOOR, 0.80)
+})
+
+test_that("U7B sanity check: silent when U7B001 = U7B002 + U7B009, warns with counts otherwise, skipped without the columns", {
+  ok <- data.frame(U7B001 = c("10", "1,000"), U7B002 = c("6", "900"), U7B009 = c("4", "100"), stringsAsFactors = FALSE)
+  expect_equal(suppressMessages(adi_check_nhgis_u7b(ok, "U7B001"))$n_mismatch, 0L)
+  bad <- rbind(ok, data.frame(U7B001 = "5", U7B002 = "1", U7B009 = "1"))
+  expect_warning(adi_check_nhgis_u7b(bad, "U7B001"), "1 of 3 NHGIS rows")
+  expect_null(adi_check_nhgis_u7b(ok[, 1:2], "U7B001"))
+  expect_null(adi_check_nhgis_u7b(ok, "U7B002"))
+})
+
+test_that("report helpers: mean/SD ignore NA but keep the n >= 11 rule; no-value count needs both methods missing", {
+  x <- c(1:12, NA, NA)
+  expect_equal(adi_stat_ok(x, mean), 6.5)
+  expect_equal(adi_stat_ok(x, sd), round(sd(1:12), 2))
+  expect_true(is.na(adi_stat_ok(c(1:10, NA), mean)))
+  expect_equal(adi_n_no_value_either(c(NA, 1, NA, 2), c(NA, NA, 3, NA)), 1L)
 })

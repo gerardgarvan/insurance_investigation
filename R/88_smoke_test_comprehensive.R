@@ -8811,7 +8811,13 @@ if (is.na(p2181_int) || !file.exists(p2181_int) || !requireNamespace("openxlsx",
 } else {
   p2181_sh <- openxlsx::getSheetNames(p2181_int)
   check("Phase 218.1: internal workbook has KEY first and sheets Patients_wide, DOB_long, DxDate_long",
-        identical(p2181_sh, c("KEY", "Patients_wide", "DOB_long", "DxDate_long")))
+        identical(p2181_sh[1], "KEY") && identical(p2181_sh[1:4], c("KEY", "Patients_wide", "DOB_long", "DxDate_long")) &&
+          all(setdiff(p2181_sh, c("KEY", "Patients_wide", "DOB_long", "DxDate_long")) %in% "Negative_age_rows") && !anyDuplicated(p2181_sh))
+  if ("Negative_age_rows" %in% p2181_sh) {   # optional fifth sheet (added 2026-12-11): must have its documented columns
+    p2181_neg <- openxlsx::read.xlsx(p2181_int, sheet = "Negative_age_rows")
+    check("Phase 218.1: Negative_age_rows sheet (when present) has ID, reason, registry_table, source columns, or is the single-note sheet for a run with no negative ages",
+          all(c("ID", "reason", "registry_table", "source") %in% names(p2181_neg)) || identical(names(p2181_neg), "note"))
+  }
   p2181_w <- openxlsx::read.xlsx(p2181_int, sheet = "Patients_wide")
   p2181_dl <- openxlsx::read.xlsx(p2181_int, sheet = "DOB_long")
   check("Phase 218.1: DOB_long has columns ID, dob_source, source, dob_value, value_type in that order",
@@ -8873,9 +8879,12 @@ if (is.na(p222_f) || !requireNamespace("openxlsx", quietly = TRUE)) {
 } else {
   p222_sh <- openxlsx::getSheetNames(p222_f)
   p222_qc <- openxlsx::read.xlsx(p222_f, sheet = "QC")
+  # Count cells only (patients, encounters, patient-days); tier counts such as "6: Private, ..." and "-1 tier(s)" and free text are not read.
   p222_cells <- unlist(lapply(intersect(c("D07", "D08", "D09", "INS03_scenarios"), p222_sh),
-                              function(sh) unlist(openxlsx::read.xlsx(p222_f, sheet = sh, colNames = FALSE))))
+                              function(sh) ins_count_cells(openxlsx::read.xlsx(p222_f, sheet = sh, colNames = FALSE, skipEmptyRows = FALSE), sh)))
   p222_num <- suppressWarnings(as.numeric(gsub(",", "", p222_cells)))
+  check("Phase 222: the count-cell reader finds count cells on the decision and scenario sheets (so the 1-10 check below is not vacuous)",
+        length(p222_cells) >= 10L)
   check("Phase 222: workbook has KEY first and the three decision sheets",
         identical(p222_sh[1], "KEY") && all(c("D07", "D08", "D09") %in% p222_sh))
   check("Phase 222: QC sheet shows S0 reproduced against R/60 (PASS); overlap and stored-anchor rows may be WARN (older hl_cohort.csv), no FAIL",
@@ -8907,7 +8916,9 @@ if (is.na(p223_f) || !requireNamespace("openxlsx", quietly = TRUE)) {
   skip_check("Phase 223 workbook (KEY first; reproduction PASS; no count 1-10 on reach and D10)", "local / no output")
 } else {
   p223_sh <- openxlsx::getSheetNames(p223_f)
-  p223_qc <- openxlsx::read.xlsx(p223_f, sheet = "QC")
+  # QC sheet has a title row, so read by position: column 1 = check, column 2 = result
+  p223_qcm <- openxlsx::read.xlsx(p223_f, sheet = "QC", colNames = FALSE, skipEmptyRows = FALSE)
+  p223_qc <- data.frame(check = as.character(p223_qcm[[1]]), result = as.character(p223_qcm[[2]]), stringsAsFactors = FALSE)
   p223_cells <- unlist(lapply(intersect(c("ADI01_reach", "D10"), p223_sh),
                               function(sh) unlist(openxlsx::read.xlsx(p223_f, sheet = sh, colNames = FALSE))))
   p223_num <- suppressWarnings(as.numeric(gsub(",", "", p223_cells)))

@@ -215,3 +215,21 @@ test_that("option-B count is replaced by words when it would reveal a difference
   expect_equal(ins_option_b_count_text(100, 5), "<11")
   expect_equal(ins_option_b_count_text(5, 100), "100")
 })
+
+test_that("ins_count_cells reads count cells only: not tier counts, tier text, '-1 tier(s)' or codes", {
+  d <- data.frame(X1 = c("D07 title", "item", "Patients with an encounter in an affected code", "Patients whose tier at first HL diagnosis changes",
+                         "Patients with at least one insurance change (PAYER_TRANSITION)", "Tiers in the output tables (patient-day level)"),
+                  X2 = c(NA, "A", "50", "not applicable", "7", "6: Private, Medicaid"),
+                  X3 = c(NA, "B", "50", "3", "about the same (difference <11)", "7: a, b"),
+                  X4 = c(NA, "Change", "not applicable", "3", "-2", "-1 tier(s)"), stringsAsFactors = FALSE)
+  cells <- ins_count_cells(d, "D07")
+  expect_true(all(c("50", "7", "3", "-2") %in% cells))
+  expect_false(any(grepl("tier", cells)))
+  num <- suppressWarnings(as.numeric(cells))
+  expect_true(any(num >= 1 & num <= 10, na.rm = TRUE))   # 3 and 7 are real count cells and are flagged
+  s <- data.frame(X1 = c("title", "scenario", "S1", "title2", "from_tier", "Private", "column_total"),
+                  X2 = c(NA, "patient_days_total", "500", NA, "Private", "<11", "40"),
+                  X3 = c(NA, "x", "20", NA, "Medicaid", "8", "9"),
+                  X4 = c(NA, "y", "5", NA, "row_total", "30", "7"), stringsAsFactors = FALSE)
+  expect_equal(sort(ins_count_cells(s, "INS03_scenarios")), sort(c("500", "20", "5", "<11", "8", "30", "40", "9", "7")))
+})

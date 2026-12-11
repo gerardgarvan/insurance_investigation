@@ -189,3 +189,33 @@ ins_population_overlap <- function(cohort_ids, hl_ids, min_overlap = 0.5) {
        n_not_covered = length(cohort_ids) - length(ov), n_hl_not_in_cohort = length(setdiff(hl_ids, cohort_ids)),
        overlap_ids = ov)
 }
+
+#' Count cells (patient, encounter, patient-day counts) of an R/222 decision or scenario sheet, for the R/88 small-cell check.
+#' Tier counts ("6: Private, ..."), "-1 tier(s)", plain sentences, titles, headers, row labels and payer codes are not returned.
+#' @param m data.frame/matrix read with colNames = FALSE (row 1 = first sheet row), cells as stored in the workbook
+#' @param sheet "D07", "D08", "D09" or "INS03_scenarios"
+#' @return character vector of the count cells (NA and empty cells dropped)
+ins_count_cells <- function(m, sheet) {
+  m <- as.data.frame(m, stringsAsFactors = FALSE); m[] <- lapply(m, as.character)
+  lab <- trimws(m[[1]])
+  keep <- function(rows, cols) { cols <- cols[cols <= ncol(m)]; if (!length(rows) || !length(cols)) character() else unlist(m[rows, cols, drop = FALSE], use.names = FALSE) }
+  # rows after a header row (label in col 1 equal to `hdr`) until a row whose col 2 is empty (title / gap)
+  block_rows <- function(hdr) {
+    out <- integer()
+    for (h in which(lab %in% hdr)) {
+      r <- h + 1L
+      while (r <= nrow(m) && !is.na(lab[r]) && !lab[r] %in% c("scenario", "from_tier", "code", "item") && !is.na(m[[2]][r]) && nzchar(m[[2]][r])) { out <- c(out, r); r <- r + 1L }
+    }
+    out
+  }
+  cells <- switch(sheet,
+    INS03_scenarios = c(keep(block_rows("scenario"), 2:4), keep(block_rows("from_tier"), 2:ncol(m))),
+    D07 = , D08 = , D09 = {
+      items <- c("Patients with an encounter in an affected code", "Patients whose tier at first HL diagnosis changes",
+                 "Patients with at least one insurance change (PAYER_TRANSITION)")
+      c(keep(which(lab %in% items), 2:4), if (sheet == "D09") keep(block_rows("code"), 4:6))
+    },
+    stop("[ins_count_cells] unknown sheet: ", sheet))
+  cells <- cells[!is.na(cells) & nzchar(trimws(cells))]
+  cells
+}

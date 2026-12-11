@@ -270,12 +270,16 @@ qc <- data.frame(check = c("Tier-4 encounter ADI reproduces zip5_adi_summary.csv
                            "Weighted file: one row per zip5 x method",
                            "Weighted file rows (GG listing: 5,724 all methods)",
                            "Primary file rows (GG listing: 1,431)",
-                           "Tier-4 encounters in the cohort"),
+                           "Tier-4 encounters in the cohort",
+                           "Configured-method column (adi_natrank_zip5, written by R/116) in the encounter file; not used in the comparison"),
                  result = c(paste0("PASS (", format(nrow(t4), big.mark = ","), " tier-4 encounters, in the encounter file)"),
                             "PASS", "PASS",
                             if (nrow(W) == 5724L) "PASS (5,724)" else paste0("WARN (", format(nrow(W), big.mark = ","), " rows read)"),
                             if (nrow(w_prim) == 1431L) "PASS (1,431)" else paste0("WARN (", format(nrow(w_prim), big.mark = ","), " rows read)"),
-                            supp_cell(N_T4_ENC)), stringsAsFactors = FALSE)
+                            supp_cell(N_T4_ENC),
+                            if (any(!is.na(t4$zip5_src))) paste0("PRESENT (", supp_cell(sum(!is.na(t4$zip5_cfg))), " tier-4 encounters with a value; this workbook compares the median column, which R/116 keeps unchanged)")
+                            else "ABSENT (encounter file built before Phase 219.4; no effect on this comparison)"),
+                 stringsAsFactors = FALSE)
 
 # ------------------------------------------------------------------------------
 # SECTION 9: workbook ----

@@ -5,7 +5,7 @@ Insertion only. No existing Analytic Manual text is deleted or replaced. Counts 
 ## Three imputation tiers (kept; decision D11 unchanged)
 - Tier 1: the encounter has a 9-digit ZIP; its ADI is used.
 - Tier 2: a 5-digit ZIP that matches a 9-digit ZIP in another encounter takes that 9-digit ZIP (modal ZIP+4 of the 5-digit ZIP among the patient's data), then its ADI.
-- Tier 3 (centroid) is not active.
+- Tier 3 (centroid): the centroid step exists in code but is not active in current outputs; no encounter uses it (its crosswalk file is not staged).
 - Tier 4: only a 5-digit ZIP is available and no 9-digit ZIP can be assigned: ADI is taken at the 5-digit ZIP level (this insertion).
 
 ## 5-digit fallback: population-weighted average (decision D10 = A, GG 2026-12-11)

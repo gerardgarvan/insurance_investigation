@@ -23,7 +23,7 @@
 # Inputs (external reference data on HiPerGator, outside the repo; each pinned by env var, dated default; stop if missing):
 #   R2194_ADI_PARQUET   /blue/erin.mobley-hl.bcu/ADI/out/adi_2024_zip9_all_dedup.parquet (read through DuckDB read_parquet)
 #   R2194_NHGIS_CSV     /blue/erin.mobley-hl.bcu/ADI/nhgis0001_ds248_2020_blck_grp.csv (NHGIS 2020 block-group population)
-#   R2194_NHGIS_POP_COL optional: population column name (otherwise resolved at run time; stop if ambiguous)
+#   R2194_NHGIS_POP_COL optional: population column name (default U7B001 when the file has the U7B series; otherwise stop if ambiguous)
 #   R2194_COL_ZIP9 / R2194_COL_GEOID / R2194_COL_NATRANK optional parquet column overrides
 #   R2194_AUG_FILE      /blue/erin.mobley-hl.bcu/ADI/out/zip5_weighted_adi_all_methods.csv (reproduction check; skipped if absent)
 # Output: data/reference/zip5_adi_weighted.csv, next to zip5_adi_summary.csv and with the same convention as R/118:
@@ -54,6 +54,7 @@ message(glue("[R/118.1] parquet pinned: {pin_pq$pinned}; NHGIS pinned: {pin_nh$p
 nh_names <- names(readr::read_csv(pin_nh$path, n_max = 0L, col_types = readr::cols(.default = "c"), progress = FALSE))
 pop_col  <- adi_resolve_nhgis_pop_col(nh_names, Sys.getenv("R2194_NHGIS_POP_COL", unset = ""))
 nh_raw   <- readr::read_csv(pin_nh$path, col_types = readr::cols(.default = "c"), progress = FALSE)
+adi_check_nhgis_u7b(as.data.frame(nh_raw), pop_col)
 bgpop    <- adi_nhgis_geoid_pop(as.data.frame(nh_raw), pop_col)
 message(glue("[R/118.1] NHGIS rows read {format(nrow(nh_raw), big.mark=',')}; population column {pop_col}; block groups with GEOID and population {format(nrow(bgpop), big.mark=',')}"))
 if (nrow(bgpop) < 200000L) warning("[R/118.1] fewer than 200,000 block groups with population (a national 2020 file has about 242,000)")

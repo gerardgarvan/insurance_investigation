@@ -49,7 +49,7 @@ if (!any(enc$in_cohort)) stop("[R219.4] no encounter belongs to a cohort patient
 t4 <- enc[enc$tier4, ]
 if (any(is.na(t4$src))) stop("[R219.4] ", supp_cell(sum(is.na(t4$src))), " tier-4 encounters lack adi_zip5_source; R/116 was not rerun with the Phase 219.4 code.")
 
-num_ok <- function(x, f, digits = 2) if (sum(!is.na(x)) >= 11L) round(f(x), digits) else NA_real_
+num_ok <- function(x, f, digits = 2) adi_stat_ok(x, f, digits)   # drops NA before f (mean/sd of a vector with NA is NA)
 q_ok <- function(x, p) if (sum(!is.na(x)) >= 11L) round(unname(quantile(x, p, na.rm = TRUE, type = 7)), 2) else NA_real_
 blank_na <- function(v) ifelse(is.na(v), "", as.character(v))
 
@@ -63,7 +63,10 @@ src_tab <- function(d, scope) {
              pct_of_tier4 = ifelse(g$encounters >= 11L & tot >= 11L, round(100 * g$encounters / tot, 1), NA_real_), stringsAsFactors = FALSE)
 }
 t4c <- t4[t4$in_cohort, ]
-tier4_disp <- rbind(src_tab(t4c, "cohort"), src_tab(t4, "all encounters"))
+none_row <- function(d, scope) data.frame(scope = scope, provenance = "of which: no value under either method (new and old both missing)",
+  encounters = supp_cell(adi_n_no_value_either(d$new, d$old)), patients = supp_cell(n_distinct(d$id[is.na(d$new) & is.na(d$old)])),
+  encounters_with_value = "0", pct_of_tier4 = NA_real_, stringsAsFactors = FALSE)
+tier4_disp <- rbind(src_tab(t4c, "cohort"), none_row(t4c, "cohort"), src_tab(t4, "all encounters"), none_row(t4, "all encounters"))
 tier4_disp$pct_of_tier4 <- blank_na(tier4_disp$pct_of_tier4)
 
 # ---- 2. distribution of (new - old), tier-4 cohort encounters with both values --------------------------------------

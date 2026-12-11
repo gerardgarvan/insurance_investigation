@@ -212,6 +212,14 @@ if (has_adi_summary) {
 }
 
 zip_resolved <- zip_resolved_raw |> approximate_zip9()
+# Phase 219.4: one-sentence status when the Tier 3 crosswalk is not staged (utils_address prints the longer notice).
+{
+  .cen_path <- file.path(if (!is.null(CONFIG$reference_dir)) CONFIG$reference_dir else here::here("data", "reference"),
+                         "zip5_centroid_zip9_crosswalk.csv")
+  if (!file.exists(.cen_path))
+    message("[R/116] Tier 3 (centroid ZIP+4) is not active: its crosswalk file is not staged, so no encounter uses it.")
+  rm(.cen_path)
+}
 
 # get_zip9_at_date() returns one row per DISTINCT (ID, query_date); join back on
 # ID=PATID, query_date=ADMIT_DATE to restore one row per ENCOUNTERID.
