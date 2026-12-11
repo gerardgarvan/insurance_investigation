@@ -1407,7 +1407,7 @@ Plans:
   1. Current ADI reproduced, or the script stops
   2. KEY records weighted-file path, vintage, weight definition, missing handling
   3. Decision sheet D10 with reach, change size, patients whose category changes
-**Plans**: TBD (not yet planned)
+**Plans**: 1 plan (223-01): STOPPED at ADI-02 (weighted ZIP5 file and method not found in repo); see 223-01-PLAN.md
 
 ### Phase 224: Decision Summary and Checks (brief Phase C)
 **Goal**: A short neutral summary and R/88 checks cover both scripts.
