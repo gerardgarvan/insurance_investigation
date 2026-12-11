@@ -60,11 +60,19 @@ need_cols <- function(tbl, cols) {
 need_cols("DEMOGRAPHIC", c(C_ID, C_BIRTH))
 need_cols("DIAGNOSIS", c(C_ID, C_DX, C_DXDATE, C_ADMIT))
 for (tb in names(TR_SPEC)) need_cols(tb, c("ID", unlist(TR_SPEC[[tb]])))
-dem <- pull(glue("SELECT {C_ID} AS ID, {C_BIRTH} AS dob FROM DEMOGRAPHIC"))
+# SOURCE (data partner) is shown in the probes for DEMOGRAPHIC (184) and TR1/TR2/TR3 (218); still checked at run time.
+has_source <- function(tb) {
+  open_pcornet_con(); on.exit(close_pcornet_con())
+  ok <- "SOURCE" %in% DBI::dbListFields(pcornet_con, tb)
+  if (!ok) message("  note: ", tb, " has no SOURCE column; source set to NA for its DOB_long rows")
+  ok
+}
+src_sel <- function(tb) if (has_source(tb)) ", SOURCE AS src" else ""
+dem <- pull(glue("SELECT {C_ID} AS ID, {C_BIRTH} AS dob{src_sel('DEMOGRAPHIC')} FROM DEMOGRAPHIC"))
 dem$ID <- as.character(dem$ID); dem <- dem[!duplicated(dem$ID), ]
 tr <- lapply(names(TR_SPEC), function(tb) {
   s <- TR_SPEC[[tb]]
-  d <- pull(glue("SELECT ID, {s$dob} AS dob, {s$age} AS reg_age, {s$dx} AS dx_date, {s$hist} AS hist FROM {tb}"))
+  d <- pull(glue("SELECT ID, {s$dob} AS dob, {s$age} AS reg_age, {s$dx} AS dx_date, {s$hist} AS hist{src_sel(tb)} FROM {tb}"))
   d$ID <- as.character(d$ID); d$table <- tb; d
 })
 names(tr) <- names(TR_SPEC)
@@ -228,8 +236,15 @@ wide <- data.frame(
   stringsAsFactors = FALSE)
 message(glue("  Patients_wide rows {age_fmt_n(nrow(wide))}"))
 
-dob_long <- entries[entries$ID %in% w_ids, c("ID", "dob_source", "value_chr", "value_type")]
-names(dob_long)[3] <- "dob_value"
+# DOB_long: one row per distinct (ID, dob_source, source, dob_value); source = SOURCE of the record the value came from
+raw_src <- function(d, ds) data.frame(ID = d$ID, dob_source = ds, value = d$dob,
+                                      source = if ("src" %in% names(d)) d$src else NA_character_, stringsAsFactors = FALSE)
+long_all <- dobd_long_with_source(rbind(
+  raw_src(dem, DOBD_SRC_DEM), raw_src(tr$TUMOR_REGISTRY1, DOBD_SRC_TR1),
+  raw_src(tr$TUMOR_REGISTRY2, DOBD_SRC_TR2), raw_src(tr$TUMOR_REGISTRY3, DOBD_SRC_TR3)), TR3_MODE)
+dob_long <- long_all[long_all$ID %in% w_ids, ]
+dobd_check_long_rows(dob_long, entries[entries$ID %in% w_ids, ])
+dob_src_tbl <- dobd_source_counts(dob_long)
 dx_long_out <- dx_long[dx_long$ID %in% w_ids, ]; dx_long_out$dx_date <- format(as.Date(dx_long_out$dx_date), "%Y-%m-%d")
 
 # ---- 6. aggregates ----------------------------------------------------------------------------------------
@@ -292,12 +307,16 @@ run_info <- data.frame(Field = c("Phase", "Run date", "Git commit", "Cohort rds"
 dir.create("output/internal", showWarnings = FALSE, recursive = TRUE)
 out_int <- file.path("output", "internal", glue("dob_discrepancy_table_{RUN_DATE}.xlsx"))
 key_int <- rbind(
-  data.frame(Field = c("WARNING", "Sheets"), Value = c(
+  data.frame(Field = c("WARNING", "Sheets", "DOB_long columns"), Value = c(
     "PATIENT-LEVEL file (IDs, birth dates, diagnosis dates). It must stay on /blue. Never copy it out of HiPerGator or into git.",
-    "KEY; Patients_wide (one row per listed patient); DOB_long (ID, dob_source, dob_value, value_type); DxDate_long (ID, dx_source, dx_date, is_hl_record)."),
+    "KEY; Patients_wide (one row per listed patient); DOB_long (ID, dob_source, source, dob_value, value_type); DxDate_long (ID, dx_source, dx_date, is_hl_record).",
+    "DOB_long: dob_source = table the birth value was read from (DEMOGRAPHIC, TUMOR_REGISTRY1/2/3). source = data-partner SOURCE column on the same row of that table (blank or missing = NA). One row per distinct (ID, dob_source, source, dob_value); the same value under two SOURCE values is two rows. Sorted by ID, dob_source (DEMOGRAPHIC, TUMOR_REGISTRY1, TUMOR_REGISTRY2, TUMOR_REGISTRY3), source, dob_value."),
     stringsAsFactors = FALSE),
   run_info, defs)
 write_wb(list(KEY = key_int, Patients_wide = wide, DOB_long = dob_long, DxDate_long = dx_long_out), out_int)
+message(glue("DOB_long rows {age_fmt_n(nrow(dob_long))}"))
+message("DOB_long rows by dob_source x source (1-10 shown as <11):")
+for (i in seq_len(nrow(dob_src_tbl))) message("  ", dob_src_tbl$dob_source[i], " | ", dob_src_tbl$source[i], " | ", dob_src_tbl$rows[i])
 message(glue("  wrote {out_int} (4 sheets; patient-level, keep on /blue)"))
 
 out_agg <- file.path("output", glue("218_1_dob_discrepancy_summary_{RUN_DATE}.xlsx"))
@@ -305,9 +324,10 @@ key_agg <- rbind(
   data.frame(Field = c("Contents", "Suppression", "Sheets"), Value = c(
     "Aggregate counts only (distinct patients). No IDs, dates or values per patient.",
     "Counts 1-10 shown as <11; totals of 11 or more always print; when exactly one cell of a block that adds up to a printed total is hidden, the smallest other cell prints 'suppressed'.",
-    "sources (patients per DOB source); pairs (discrepancies by source pair and level); year_diff_distribution (largest birth-year difference per patient, with the source giving the earlier year); negative_ages (by DOB source and diagnosis-date source, and overlap with a discrepancy); listed (patients in the patient-level table). Each count for All patients and Cohort."),
+    "sources (patients per DOB source); pairs (discrepancies by source pair and level); year_diff_distribution (largest birth-year difference per patient, with the source giving the earlier year); negative_ages (by DOB source and diagnosis-date source, and overlap with a discrepancy); listed (patients in the patient-level table); dob_long_by_source (DOB_long rows by dob_source x source, suppressed). Each count for All patients and Cohort."),
     stringsAsFactors = FALSE),
   run_info, defs)
+agg$dob_long_by_source <- dob_src_tbl
 write_wb(c(list(KEY = key_agg), agg), out_agg)
 message(glue("  wrote {out_agg} ({length(agg) + 1} sheets; counts only)"))
 message("=== R/218.1 done ===")

@@ -92,3 +92,48 @@ test_that("dobd_min_by_id: earliest date and tied tables", {
   expect_equal(m$label, c("T1; T2", "T3", ""))
   expect_true(is.na(m$date[3]))
 })
+
+# ---- am_H2: DOB_long with data-partner SOURCE -----------------------------------------------------------
+test_that("DOB_long source: present, missing column for one table, same DOB under two SOURCE values, sort order", {
+  raw <- rbind(
+    data.frame(ID = c("b", "a"), dob_source = "DEMOGRAPHIC", value = as.Date(c("1960-01-01", "1950-03-04")),
+               source = c("FLM", "UFH"), stringsAsFactors = FALSE),
+    data.frame(ID = c("a", "a", "a"), dob_source = "TUMOR_REGISTRY1",
+               value = as.Date(c("1950-03-04", "1950-03-04", "1950-03-05")),
+               source = c("UFH", "ORH", ""), stringsAsFactors = FALSE),
+    data.frame(ID = "a", dob_source = "TUMOR_REGISTRY3", value = as.Date("1951-03-04"), source = NA_character_))
+  l <- dobd_long_with_source(raw)
+  expect_equal(names(l), c("ID", "dob_source", "source", "dob_value", "value_type"))
+  expect_equal(l$source[l$ID == "b"], "FLM")
+  # same DOB under two SOURCE values = two rows; blank SOURCE = NA, not ""
+  t1 <- l[l$ID == "a" & l$dob_source == "TUMOR_REGISTRY1", ]
+  expect_equal(sum(t1$dob_value == "1950-03-04"), 2L)
+  expect_setequal(t1$source[t1$dob_value == "1950-03-04"], c("UFH", "ORH"))
+  expect_true(is.na(t1$source[t1$dob_value == "1950-03-05"]))
+  expect_false(any(l$source == "", na.rm = TRUE))
+  # sort: ID, dob_source fixed order, source, dob_value (NA source last)
+  expect_equal(l$ID, c("a", "a", "a", "a", "a", "b"))
+  expect_equal(l$dob_source[1:5], c("DEMOGRAPHIC", rep("TUMOR_REGISTRY1", 3), "TUMOR_REGISTRY3"))
+  expect_equal(t1$source, c("ORH", "UFH", NA))
+  # a table with no SOURCE column: source NA for every row
+  nos <- dobd_long_with_source(data.frame(ID = "z", dob_source = "TUMOR_REGISTRY2", value = bd(1950)))
+  expect_true(all(is.na(nos$source)) && nrow(nos) == 1L)
+  # distinct (ID, dob_source, dob_value) count is unchanged by SOURCE
+  e <- dobd_entries(raw[c("ID", "dob_source", "value")])
+  expect_silent(dobd_check_long_rows(l, e))
+  expect_error(dobd_check_long_rows(l[-1, ], e), "changed by adding SOURCE")
+})
+
+test_that("dobd_source_counts: 1-10 shown as <11 with complementary suppression, total prints", {
+  long <- data.frame(ID = as.character(1:25), dob_source = "DEMOGRAPHIC",
+                     source = c(rep("FLM", 12), rep("UFH", 3), rep("ORH", 10)), stringsAsFactors = FALSE)
+  long <- rbind(long, data.frame(ID = c("x", "y"), dob_source = "TUMOR_REGISTRY1", source = NA_character_))
+  s <- dobd_source_counts(long)
+  d <- s[s$dob_source == "DEMOGRAPHIC", ]
+  expect_equal(d$rows[d$source == "All SOURCE values"], "25")
+  expect_equal(d$rows[d$source == "UFH"], "<11")
+  expect_equal(d$rows[d$source == "ORH"], "<11")      # 3 and 10 both hidden
+  expect_equal(d$rows[d$source == "FLM"], "12")
+  t <- s[s$dob_source == "TUMOR_REGISTRY1", ]
+  expect_equal(t$source, c("(missing)", "All SOURCE values")); expect_equal(t$rows, c("<11", "<11"))
+})

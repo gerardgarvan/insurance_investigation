@@ -8703,6 +8703,12 @@ if (is.na(p2181_int) || !file.exists(p2181_int) || !requireNamespace("openxlsx",
   check("Phase 218.1: internal workbook has KEY first and sheets Patients_wide, DOB_long, DxDate_long",
         identical(p2181_sh, c("KEY", "Patients_wide", "DOB_long", "DxDate_long")))
   p2181_w <- openxlsx::read.xlsx(p2181_int, sheet = "Patients_wide")
+  p2181_dl <- openxlsx::read.xlsx(p2181_int, sheet = "DOB_long")
+  check("Phase 218.1: DOB_long has columns ID, dob_source, source, dob_value, value_type in that order",
+        identical(names(p2181_dl), c("ID", "dob_source", "source", "dob_value", "value_type")))
+  check("Phase 218.1: DOB_long is sorted by ID (then dob_source in fixed order)",
+        identical(order(as.character(p2181_dl$ID), match(p2181_dl$dob_source, c("DEMOGRAPHIC", "TUMOR_REGISTRY1", "TUMOR_REGISTRY2", "TUMOR_REGISTRY3")), method = "radix"),
+                  seq_len(nrow(p2181_dl))))
   p2181_n <- sum(as.logical(p2181_w$p218_conflict), na.rm = TRUE)
   p2181_aud <- p2181_pick("output/internal", "^age_masking_audit_[0-9]{8}[.]xlsx$")
   p2181_ref <- if (!is.na(p2181_aud) && "tr_demo_dob_conflict" %in% openxlsx::getSheetNames(p2181_aud)) {

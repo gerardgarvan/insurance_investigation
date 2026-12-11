@@ -353,3 +353,66 @@ dobd_min_by_id <- function(id, date, label, ids) {
   out$label[!is.na(k)] <- as.character(lab[names(mn)[k[!is.na(k)]]])
   out
 }
+
+# ---- DOB_long with data-partner SOURCE (am_H2, 2026-12-11) ---------------------------------------------
+#' Blank or missing SOURCE -> NA (never an empty string).
+dobd_clean_source <- function(x) {
+  x <- trimws(as.character(x)); x[!nzchar(x)] <- NA_character_; x
+}
+
+#' DOB_long rows with the SOURCE of the record each birth value came from.
+#' One row per distinct (ID, dob_source, source, dob_value); the same value under two SOURCE values is two rows.
+#' @param raw data.frame(ID, dob_source, value, source); `source` may be absent (table has no SOURCE column)
+#'   -> source NA for every row of that table.
+#' @return data.frame(ID, dob_source, source, dob_value, value_type), sorted by ID, dob_source in DOBD_SOURCES
+#'   order, source (NA last), dob_value.
+dobd_long_with_source <- function(raw, tr3_mode = c("auto", "year", "date")) {
+  tr3_mode <- match.arg(tr3_mode)
+  stopifnot(is.data.frame(raw), all(c("ID", "dob_source", "value") %in% names(raw)))
+  raw$source <- if ("source" %in% names(raw)) dobd_clean_source(raw$source) else rep(NA_character_, nrow(raw))
+  key <- ifelse(is.na(raw$source), "\001NA", raw$source)
+  parts <- lapply(split(seq_len(nrow(raw)), key), function(ix) {
+    e <- dobd_entries(raw[ix, c("ID", "dob_source", "value"), drop = FALSE], tr3_mode)
+    if (nrow(e)) e$source <- raw$source[ix[1]]
+    e
+  })
+  e <- do.call(rbind, c(list(data.frame(ID = character(), dob_source = character(), value_type = character(),
+        dob_date = as.Date(character()), dob_year = integer(), value_chr = character(), source = character(),
+        stringsAsFactors = FALSE)), parts))
+  out <- data.frame(ID = e$ID, dob_source = e$dob_source, source = e$source, dob_value = e$value_chr,
+                    value_type = e$value_type, stringsAsFactors = FALSE)
+  out <- out[!duplicated(out[c("ID", "dob_source", "source", "dob_value")]), , drop = FALSE]
+  o <- order(out$ID, match(out$dob_source, DOBD_SOURCES), is.na(out$source), out$source, out$dob_value,
+             method = "radix")
+  out <- out[o, , drop = FALSE]; rownames(out) <- NULL
+  out
+}
+
+#' Rows by dob_source x source for the console / aggregate workbook. 1-10 -> "<11" with complementary
+#' suppression inside each dob_source block (age_suppress_block); the block total prints when >= 11.
+#' @return data.frame(dob_source, source, rows) with display strings; source NA shown as "(missing)".
+dobd_source_counts <- function(long) {
+  stopifnot(all(c("dob_source", "source") %in% names(long)))
+  src <- ifelse(is.na(long$source), "(missing)", long$source)
+  rows <- list()
+  for (ds in DOBD_SOURCES) {
+    s <- src[long$dob_source == ds]
+    if (!length(s)) next
+    t <- table(s); n <- as.integer(t); nm <- names(t)
+    shown <- age_suppress_block(n)
+    rows[[length(rows) + 1L]] <- data.frame(dob_source = ds, source = c(nm, "All SOURCE values"),
+                                            rows = c(shown, age_fmt_n(sum(n))), stringsAsFactors = FALSE)
+  }
+  if (!length(rows)) return(data.frame(dob_source = character(), source = character(), rows = character()))
+  do.call(rbind, rows)
+}
+
+#' Stop when SOURCE changed the number of distinct (ID, dob_source, dob_value) combinations.
+dobd_check_long_rows <- function(long, entries_subset) {
+  a <- nrow(unique(long[c("ID", "dob_source", "dob_value")]))
+  b <- nrow(unique(data.frame(ID = entries_subset$ID, dob_source = entries_subset$dob_source,
+                              dob_value = entries_subset$value_chr, stringsAsFactors = FALSE)))
+  if (a != b) stop("[R218.1] DOB_long distinct (ID, dob_source, dob_value) combinations changed by adding SOURCE: ",
+                   b, " before, ", a, " after. Check dobd_long_with_source().")
+  invisible(a)
+}
