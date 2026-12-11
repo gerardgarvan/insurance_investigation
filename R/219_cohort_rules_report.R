@@ -27,6 +27,9 @@
 # switch: Final.Decision NHL = counted as NHL, excluded. The report shows the crosstab and the cohort before and
 # after the decision; the 'before' cohort reproduces the earlier 9,179 for comparison.
 #
+# Phase 219.2: the methotrexate/rituximab exclusion (R2192_EXCLUSION, R2192_BOTH_RULE) is applied after the NHL decision;
+# cohort_new below is the cohort after both. DX-03 permits exactly two reasons to exclude a TR-HL patient.
+#
 # Run interactively on HiPerGator:
 #   module load R/4.5; R --no-save
 #   source("R/219_cohort_rules_report.R", local = new.env(parent = globalenv()))
@@ -132,10 +135,14 @@ sets_pre <- apply_cohort_rule_v315(dx2$ID, ids_hl_pre, ids_nhl_pre, character(0)
 sets_new <- apply_cohort_rule_v315(dx2$ID, ids_hl_new, ids_nhl_new, character(0), ids_demog)
 cohort_old <- sets_old$new
 cohort_pre <- sets_pre$new      # reproduces the earlier cohort (9,179 in the 2026-12-09 run) for comparison
-cohort_new <- sets_new$new      # after the decision: the cohort used downstream
+cohort_post_dec <- sets_new$new # after the NHL decision, before the Phase 219.2 exclusion
+# Phase 219.2 (D03/D14/D16): MTX/RTX exclusion is the last cohort step (same function as R/47). The connection is
+# closed above; the helpers open and close their own.
+mtx219 <- mtx_rtx_cohort_step(cohort_post_dec, label = "R/219")
+cohort_new <- mtx219$cohort     # the cohort used downstream (after the decision and the exclusion)
 
 # crosstab and cohort, before and after the decision; displays masked so the moved count is not derivable
-dec_out <- hl_dx_nhl_decision_tables(flags_new, flags_dec, length(cohort_pre), length(cohort_new))
+dec_out <- hl_dx_nhl_decision_tables(flags_new, flags_dec, length(cohort_pre), length(cohort_post_dec))
 for (i in seq_len(nrow(dec_out$crosstab)))
   message(glue("  TR crosstab HL={dec_out$crosstab[[1]][i]} NHL={dec_out$crosstab[[2]][i]}: ",
                "before decision {dec_out$crosstab$before[i]}; after {dec_out$crosstab$after[i]}"))
@@ -144,11 +151,13 @@ message(glue("  Final.Decision NHL patients reclassified as NHL only: {dec_out$m
              "after decision {dec_out$cohort$patients[2]}"))
 
 # ---- DX-03: the only permitted exclusion is a patient with Final.Decision NHL -----------------------
-dx03 <- assert_tr_hl_not_excluded(cohort_new, ids_hl_pre, ids_demog, nhl_dec_ids)
+dx03 <- assert_tr_hl_not_excluded(cohort_new, ids_hl_pre, ids_demog, nhl_dec_ids,
+                                  mtx_rtx_excluded_ids = mtx219$removed)
 d3 <- c(supp_cell(dx03$n_tr_hl_in_demog),
-        suppress_derived_total(dx03$n_in_cohort, dx03$n_excluded_by_decision))   # in cohort = total - excluded
+        suppress_derived_total(dx03$n_in_cohort, dx03$n_excluded_by_decision + dx03$n_excluded_by_mtx_rtx))   # in cohort = total - excluded
 message(glue("  DX-03 OK: TR-HL (before decision) in DEMOGRAPHIC {d3[1]}; in cohort {d3[2]}; ",
-             "excluded as Final.Decision NHL: {fmt_sup(dx03$n_excluded_by_decision)}"))
+             "excluded as Final.Decision NHL: {fmt_sup(dx03$n_excluded_by_decision)}; ",
+             "excluded by MTX/RTX exclusion: {fmt_sup(dx03$n_excluded_by_mtx_rtx)}"))
 
 # ---- DX-04 chemo-path guard (cohort after the decision; chemo ids from the gantt) -----------------
 g4 <- assert_cohort_independent_of_chemo(cohort_new, dx2$ID, ids_hl_new, chemo_ids, ids_neither_new)

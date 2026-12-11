@@ -19,6 +19,7 @@
 #
 # Requirements: CREF-01: Remove D-codes (in-situ/benign neoplasms) and ICD-9 210-239
 #               CREF-02: v3.15 rule (Phase 212): 2+ HL dx on distinct encounters, plus TR-HL, minus TR-NHL-only
+#               Phase 219.2 (D03/D14/D16): then minus patients with methotrexate/rituximab exposure and no diagnosis listed for that drug (switch R2192_EXCLUSION)
 #               CREF-03: Compute first HL diagnosis date (DIAGNOSIS + TUMOR_REGISTRY)
 # ==============================================================================
 
@@ -170,11 +171,16 @@ message(glue("  EMM decisions ({basename(TR_BOTH_EMM_PATH)}): both={sum(emm_deci
 # DX-03: no TR-HL patient in DEMOGRAPHIC is excluded, other than a patient with Final.Decision NHL.
 # TR-HL IDs before the decision = flags after the decision plus the patients the decision moved.
 ids_tr_hl_pre_219 <- union(ids_tr_hl_212, attr(trf_212, "nhl_decision_moved_ids"))
-dx03_219 <- assert_tr_hl_not_excluded(sets_212$new, ids_tr_hl_pre_219, ids_demog_212, nhl_ids_219)
-message(glue("  DX-03 OK: TR-HL in DEMOGRAPHIC {fmt_sup(dx03_219$n_tr_hl_in_demog)}; in cohort {fmt_sup(dx03_219$n_in_cohort)}; excluded as Final.Decision NHL {fmt_sup(dx03_219$n_excluded_by_decision)}"))
-confirmed_patients <- tibble(ID = sets_212$new)
+# Phase 219.2 (D03, D14, D16): last cohort step. Patients with methotrexate or rituximab exposure (any date) and no
+# diagnosis listed for that drug leave the cohort; brentuximab and a TR-HL diagnosis do not exempt. Switch:
+# MTX_RTX_EXCLUSION_SWITCH (env R2192_EXCLUSION). immune_flag and the other flag definitions are unchanged.
+mtx_219_2 <- mtx_rtx_cohort_step(sets_212$new, label = "R/47")
+dx03_219 <- assert_tr_hl_not_excluded(mtx_219_2$cohort, ids_tr_hl_pre_219, ids_demog_212, nhl_ids_219,
+                                      mtx_rtx_excluded_ids = mtx_219_2$removed)
+message(glue("  DX-03 OK: TR-HL in DEMOGRAPHIC {fmt_sup(dx03_219$n_tr_hl_in_demog)}; in cohort {fmt_sup(dx03_219$n_in_cohort)}; excluded as Final.Decision NHL {fmt_sup(dx03_219$n_excluded_by_decision)}; excluded by MTX/RTX exclusion {fmt_sup(dx03_219$n_excluded_by_mtx_rtx)}"))
+confirmed_patients <- tibble(ID = mtx_219_2$cohort)
 
-message(glue("Confirmed HL cohort: {format(nrow(confirmed_patients), big.mark=',')} patients (v3.15 rule: 2 HL encounters, TR-HL added, TR-NHL-only removed)"))
+message(glue("Confirmed HL cohort: {format(nrow(confirmed_patients), big.mark=',')} patients (v3.15 rule: 2 HL encounters, TR-HL added, TR-NHL-only removed; Phase 219.2 MTX/RTX exclusion switch = {MTX_RTX_EXCLUSION_SWITCH})"))
 
 # ==============================================================================
 # SECTION 5: COMPUTE FIRST HL DIAGNOSIS DATE (CREF-03)

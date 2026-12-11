@@ -8682,8 +8682,66 @@ check("DX-02: one helper resolve_hl_dx_date() used by R/47 and R/02 behind HL_DX
             ICD_CODES$tr_hl_histology)
           r219$date_new == as.Date("2015-06-01") && r219$date_old == as.Date("2014-01-01") })
 
+# Phase 219.2: methotrexate / rituximab exclusion, drug-matched (D03, D14, D16). Synthetic checks run everywhere;
+# output checks SKIP when the pinned files are absent (env R2192_REPORT_XLSX, R2192_INTERNAL_CSV; no "newest file" pick).
+p2192_u  <- p213_rd("R/utils/utils_mtx_rtx_exclusion.R")
+p2192_s  <- p213_rd("R/219_2_mtx_rtx_exclusion_report.R")
+p2192_h  <- p213_rd("R/utils/utils_hl_dx_date.R")
+p2192_ex <- function(...) { l <- list(...); dplyr::tibble(ID = rep(names(l), lengths(l)), drug = unlist(l, use.names = FALSE)) }
+p2192_dx <- function(...) { l <- list(...)
+  if (!length(l)) return(dplyr::tibble(ID = character(0), matched_key = character(0)))
+  dplyr::tibble(ID = rep(names(l), lengths(l)), matched_key = unlist(l, use.names = FALSE)) }
+check("Phase 219.2: config MTX_RTX_DRUG_DX_MAP resolves every label to existing AUTOIMMUNE_DX_CODES keys; switch default on; both-drugs rule default 'each'",
+      exists("MTX_RTX_DRUG_DX_MAP") && all(unlist(MTX_RTX_DRUG_DX_MAP) %in% names(MTX_RTX_DX_LABEL_KEYS)) &&
+        all(unlist(MTX_RTX_DX_LABEL_KEYS) %in% c(names(AUTOIMMUNE_DX_CODES$icd10), names(AUTOIMMUNE_DX_CODES$icd9))) &&
+        is.logical(MTX_RTX_EXCLUSION_SWITCH) && MTX_RTX_BOTH_DRUGS_RULE %in% c("each", "any"))
+check("Phase 219.2: exclusion removes only exposed patients; rule 'each' never removes a patient with a matched diagnosis for every received drug; brentuximab and registry HL do not exempt",
+      { t2192 <- mtx_rtx_exclusion_table(p2192_ex(r_no = "Rituximab", r_ra = "Rituximab", m_ps = "Methotrexate",
+                                                  both_ps = c("Rituximab", "Methotrexate"), bv = c("Methotrexate", "Brentuximab Vedotin")),
+                                         p2192_dx(r_ra = "M05", m_ps = "L40", both_ps = "L40"), rule = "each")
+        s2192 <- mtx_rtx_apply_exclusion(c("r_no", "r_ra", "m_ps", "both_ps", "bv", "unexposed"), t2192, TRUE)
+        setequal(s2192$removed, c("r_no", "both_ps", "bv")) && setequal(s2192$cohort, c("r_ra", "m_ps", "unexposed")) &&
+          !inherits(try(mtx_rtx_assert_guards(c("r_no", "r_ra", "m_ps", "both_ps", "bv", "unexposed"), s2192$cohort, t2192, TRUE, "each"), silent = TRUE), "try-error") &&
+          # 'any' keeps the patient with one matched drug
+          !mtx_rtx_exclusion_table(p2192_ex(both_ps = c("Rituximab", "Methotrexate")), p2192_dx(both_ps = "L40"), rule = "any")$mtx_rtx_excluded })
+check("Phase 219.2: switch off leaves the cohort equal to the pre-219.2 cohort",
+      identical(mtx_rtx_apply_exclusion(c("a", "b"), mtx_rtx_exclusion_table(p2192_ex(a = "Rituximab"), p2192_dx()), FALSE)$cohort, c("a", "b")))
+check("Phase 219.2 DX-03: permits exactly two reasons for excluding a TR HL patient (Final.Decision NHL; the MTX/RTX exclusion) and nothing else; R/47 and R/219 pass the exclusion IDs",
+      !inherits(try(assert_tr_hl_not_excluded(c("a"), c("a", "b", "c"), c("a", "b", "c"), "b", "c"), silent = TRUE), "try-error") &&
+        inherits(try(assert_tr_hl_not_excluded(c("a"), c("a", "b", "c"), c("a", "b", "c"), "b"), silent = TRUE), "try-error") &&
+        inherits(try(assert_tr_hl_not_excluded(c("a"), c("a", "b", "c"), c("a", "b", "c"), character(0), "c"), silent = TRUE), "try-error") &&
+        inherits(try(assert_tr_hl_not_excluded(c("a", "c"), c("a", "c"), c("a", "c"), character(0), "c"), silent = TRUE), "try-error") &&
+        grepl("mtx_rtx_excluded_ids", p219_47, fixed = TRUE) && grepl("mtx_rtx_excluded_ids", p219_s, fixed = TRUE) &&
+        grepl("mtx_rtx_cohort_step(", p219_47, fixed = TRUE) && grepl("mtx_rtx_cohort_step(", p219_s, fixed = TRUE))
+check("Phase 219.2 DX-04: chemotherapy still never admits a patient (guard unchanged; exclusion step only removes)",
+      inherits(try(assert_cohort_independent_of_chemo(c("a", "z"), "a", character(0), "z", "n"), silent = TRUE), "try-error") &&
+        grepl("assert_cohort_independent_of_chemo(", p219_s, fixed = TRUE) && !grepl("immune_flag", p2192_u, fixed = TRUE))
+check("Phase 219.2: R/219_2 parses and calls the shared helpers; writes KEY first, internal csv under output/internal",
+      nzchar(p2192_s) && nzchar(p2192_u) && !inherits(try(parse(text = p2192_s), silent = TRUE), "try-error") &&
+        all(vapply(c("mtx_rtx_build_table(", "mtx_rtx_apply_exclusion(", "mtx_rtx_assert_guards(", "output/internal|\"internal\""),
+                   function(f) grepl(f, p2192_s, fixed = !grepl("|", f, fixed = TRUE)), logical(1))) &&
+        grepl("KEY = key", p2192_s, fixed = TRUE))
+p2192_x <- Sys.getenv("R2192_REPORT_XLSX", "")
+if (!nzchar(p2192_x) || !file.exists(p2192_x) || !requireNamespace("openxlsx", quietly = TRUE)) {
+  skip_check("Phase 219.2 report workbook (KEY first; suppression)", "R2192_REPORT_XLSX unset or file absent")
+} else {
+  p2192_sh <- openxlsx::getSheetNames(p2192_x)
+  check("Phase 219.2: report workbook has KEY first", identical(p2192_sh[1], "KEY"))
+  check("Phase 219.2: no small count 1-10 printed in the report workbook (data sheets)",
+        { dat <- unlist(lapply(setdiff(p2192_sh, "KEY"), function(s) { d <- openxlsx::read.xlsx(p2192_x, sheet = s); as.character(unlist(d[, intersect(c("patients"), names(d)), drop = FALSE])) }))
+          !any(grepl("^([1-9]|10)$", dat), na.rm = TRUE) })
+}
+p2192_c <- Sys.getenv("R2192_INTERNAL_CSV", "")
+if (!nzchar(p2192_c) || !file.exists(p2192_c)) {
+  skip_check("Phase 219.2 internal patient list (columns; git-ignored path)", "R2192_INTERNAL_CSV unset or file absent")
+} else {
+  p2192_hd <- names(utils::read.csv(p2192_c, nrows = 1L))
+  check("Phase 219.2: internal list has ID and flag columns, no date columns, and sits under output/internal",
+        "ID" %in% p2192_hd && !any(grepl("date", p2192_hd, ignore.case = TRUE)) && grepl("output/internal/", gsub("\\\\", "/", normalizePath(p2192_c, mustWork = FALSE)), fixed = TRUE))
+}
+
 # Phase 218.1: DOB discrepancy and negative-age table (SKIP cleanly when the outputs are absent)
-p2181_s <- p213_rd("R/218_1_dob_discrepancy_table.R")
+p2181_s <-p213_rd("R/218_1_dob_discrepancy_table.R")
 p2181_u <- p213_rd("R/utils/utils_dob_discrepancy.R")
 check("Phase 218.1: R/218_1 and utils_dob_discrepancy.R parse; script calls the Phase 218 / 219 helpers (no re-derivation)",
       nzchar(p2181_s) && nzchar(p2181_u) && !inherits(try(parse(text = p2181_s), silent = TRUE), "try-error") &&

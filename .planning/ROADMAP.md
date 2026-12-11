@@ -1258,6 +1258,7 @@ Plans:
 - [ ] **Phase 218: DOB Source and >89 Age Masking** -- DEMOGRAPHIC.BIRTH_DATE single source, dob_masked, age category, D-AGE-1 switch (AGE-01..06)
 - [ ] **Phase 218.1: DOB Discrepancy and Negative-Age Table** (INSERTED) -- patient list with all DOB sources and diagnosis dates; aggregate counts by source pair and level
 - [ ] **Phase 219: Cohort Rules** -- HL date when HL+NHL, TR-HL never excluded, chemo-path guard, old-vs-new waterfall (DX-01..05)
+- [ ] **Phase 219.2: Methotrexate/rituximab exclusion (drug-matched)** (INSERTED) -- D03 remove all, D14 drug-matched diagnoses, D16 no registry exemption; last step of the cohort rule
 - [ ] **Phase 220: Rerun Chain and Hand-off Files for AC** -- backup, HiPerGator rerun, R/88, AC flags and cover note (CHAIN-01, HAND-01..04)
 - [ ] **Phase 221: AM Write-back and Registration** -- AM text docx, decision log, REFERENCE_MANUAL regeneration, script registration (DOC-01..04)
 
@@ -1315,6 +1316,16 @@ Plans:
   4. Waterfall old vs new by site, `<11` suppressed
 **Plans**: 1 plan (219-01 code complete locally; HiPerGator run of R/219 pending)
 
+### Phase 219.2: Methotrexate/rituximab exclusion (drug-matched) (INSERTED, Analytic Manual 2.1 exclusion)
+**Goal**: Patients with methotrexate or rituximab exposure (entire record) and no diagnosis listed for that drug leave the HL cohort; brentuximab and a tumor-registry HL diagnosis do not exempt.
+**Depends on**: Phase 219
+**Decisions**: D03 (remove all), D14 (drug-matched pairing), D16 (no registry exemption); working assumption `MTX_RTX_BOTH_DRUGS_RULE = each` (GG to confirm)
+**Success Criteria**:
+  1. Exclusion applied once, after the existing cohort steps; `immune_flag` and Gantt column definitions unchanged
+  2. DX-03 permits exactly two reasons to exclude a registry HL patient; DX-04 holds; switch `R2192_EXCLUSION` off reproduces the earlier cohort
+  3. `output/219_2_mtx_rtx_exclusion_<date>.xlsx` with counts under `each` and `any` (HiPerGator: PENDING)
+**Plans**: 1 plan (219.2-01 code complete locally; HiPerGator run pending)
+
 ### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
 **Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.
 **Depends on**: Phases 217, 218, 219
@@ -1345,6 +1356,7 @@ Plans:
 | 217. TR Histology Classification | 0/? | Not planned | - |
 | 218. DOB and >89 Masking | 0/? | Not planned | - |
 | 218.1 DOB Discrepancy Table | 0/1 | Local done, pending HiPerGator | - |
+| 219.2 MTX/RTX Exclusion | 0/1 | Local done, pending HiPerGator | - |
 | 219. Cohort Rules | 0/? | Not planned | - |
 | 220. Rerun Chain + AC Hand-off | 0/? | Not planned | - |
 | 221. AM Write-back | 0/? | Not planned | - |

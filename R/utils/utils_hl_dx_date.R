@@ -277,20 +277,29 @@ apply_nhl_decision_to_flags <- function(flags, decisions, id_col = "ID") {
 #' Final.Decision is NHL is in the cohort. Stops on violation (counts only in the message).
 #' @param tr_hl_ids TR HL IDs before the NHL decision reclassification
 #' @param nhl_decision_ids IDs with Final.Decision NHL (hl_dx_nhl_decision_ids())
-#' @return invisible list(n_tr_hl_in_demog, n_in_cohort, n_excluded_by_decision)
-assert_tr_hl_not_excluded <- function(cohort_ids, tr_hl_ids, demog_ids, nhl_decision_ids = character(0)) {
+#' Phase 219.2 (D16): a second permitted reason is the methotrexate/rituximab exclusion
+#' (`mtx_rtx_excluded_ids`, default none = pre-219.2 behaviour). A patient with both reasons counts as
+#' excluded by the decision. No other reason is permitted.
+#' @return invisible list(n_tr_hl_in_demog, n_in_cohort, n_excluded_by_decision, n_excluded_by_mtx_rtx)
+assert_tr_hl_not_excluded <- function(cohort_ids, tr_hl_ids, demog_ids, nhl_decision_ids = character(0),
+                                      mtx_rtx_excluded_ids = character(0)) {
   tr_hl <- intersect(unique(as.character(tr_hl_ids)), unique(as.character(demog_ids)))
   nhl <- as.character(nhl_decision_ids)
-  missing <- setdiff(tr_hl, c(as.character(cohort_ids), nhl))
+  mtx <- as.character(mtx_rtx_excluded_ids)
+  missing <- setdiff(tr_hl, c(as.character(cohort_ids), nhl, mtx))
   if (length(missing) > 0L)
     stop("DX-03 violated: ", length(missing), " TR-HL patient(s) in DEMOGRAPHIC are not in the cohort ",
-         "and do not have Final.Decision NHL")
+         "and are neither Final.Decision NHL nor removed by the methotrexate/rituximab exclusion")
   kept <- intersect(nhl, as.character(cohort_ids))
   if (length(kept) > 0L)
     stop("DX-03 violated: ", length(kept), " patient(s) with Final.Decision NHL are in the cohort")
+  kept_m <- intersect(mtx, as.character(cohort_ids))
+  if (length(kept_m) > 0L)
+    stop("DX-03 violated: ", length(kept_m), " patient(s) removed by the methotrexate/rituximab exclusion are in the cohort")
   invisible(list(n_tr_hl_in_demog = length(tr_hl),
                  n_in_cohort = length(intersect(tr_hl, as.character(cohort_ids))),
-                 n_excluded_by_decision = length(intersect(tr_hl, nhl))))
+                 n_excluded_by_decision = length(intersect(tr_hl, nhl)),
+                 n_excluded_by_mtx_rtx = length(setdiff(intersect(tr_hl, mtx), nhl))))
 }
 
 #' Disclosure-safe before/after table of the NHL decision. Cells are the HL x NHL crosstab and the

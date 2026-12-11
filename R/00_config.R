@@ -910,6 +910,54 @@ IMMUNE_DRUG_DEFS <- list(
 stopifnot("IMMUNE_DRUG_DEFS names must match IMMUNE_FLAG_DRUGS + BRENTUXIMAB_DRUG" =
             setequal(names(IMMUNE_DRUG_DEFS), c(IMMUNE_FLAG_DRUGS, BRENTUXIMAB_DRUG)))
 
+# Phase 219.2 (decisions D03, D14, D16; GG 2026-12-10/11): patients who received methotrexate or
+# rituximab WITHOUT a diagnosis listed for that drug are removed from the HL cohort (Analytic Manual
+# 2.1 exclusion). Brentuximab does not exempt (D03); a tumor-registry HL diagnosis does not exempt (D16).
+# Pairing of drug to diagnosis (D14), from "Autoimmune Diagnosis codes based on Rituximab and MTX.xlsx":
+#   Rituximab:    rheumatoid arthritis, GPA, MPA, pemphigus vulgaris
+#   Methotrexate: rheumatoid arthritis, polyarticular JIA, psoriasis
+# Code keys are NOT re-keyed: every key below is an existing key of AUTOIMMUNE_DX_CODES.
+# RA / GPA / MPA / Pemphigus Vulgaris keys are resolved by label from IMMUNE_FLAG_DX_CODES;
+# polyarticular JIA (M08.x, 714.3x) and Psoriasis (L40, 696.x) keys exist only in AUTOIMMUNE_DX_CODES
+# and are listed by key (assumption for GG: all M08 and 714.3 keys in the config are the pJIA keys;
+# 696.0 psoriatic arthropathy and L40 incl. psoriatic arthritis count as Psoriasis).
+.mtx_rtx_keys_by_label <- function(lbl) {
+  unique(c(names(IMMUNE_FLAG_DX_CODES$icd10)[IMMUNE_FLAG_DX_CODES$icd10 == lbl],
+           names(IMMUNE_FLAG_DX_CODES$icd9)[IMMUNE_FLAG_DX_CODES$icd9 == lbl]))
+}
+MTX_RTX_DX_LABEL_KEYS <- list(
+  "Rheumatoid Arthritis"       = .mtx_rtx_keys_by_label("Rheumatoid Arthritis"),
+  "GPA"                        = .mtx_rtx_keys_by_label("GPA"),
+  "MPA"                        = .mtx_rtx_keys_by_label("MPA"),
+  "Pemphigus Vulgaris"         = .mtx_rtx_keys_by_label("Pemphigus Vulgaris"),
+  "Polyarticular JIA"          = c("M083", "M0809", "M0800", "71430", "71432"),
+  "Psoriasis"                  = c("L40", "6961", "6960")
+)
+MTX_RTX_DRUG_DX_MAP <- list(
+  "Rituximab"    = c("Rheumatoid Arthritis", "GPA", "MPA", "Pemphigus Vulgaris"),
+  "Methotrexate" = c("Rheumatoid Arthritis", "Polyarticular JIA", "Psoriasis")
+)
+stopifnot(
+  "MTX_RTX_DRUG_DX_MAP drug names must equal IMMUNE_FLAG_DRUGS" =
+    setequal(names(MTX_RTX_DRUG_DX_MAP), IMMUNE_FLAG_DRUGS),
+  "every MTX_RTX_DRUG_DX_MAP label must resolve to at least one code key" =
+    all(unlist(MTX_RTX_DRUG_DX_MAP) %in% names(MTX_RTX_DX_LABEL_KEYS)) &&
+    all(vapply(MTX_RTX_DX_LABEL_KEYS, length, integer(1)) > 0L),
+  "every MTX_RTX_DX_LABEL_KEYS key must exist in AUTOIMMUNE_DX_CODES" =
+    all(unlist(MTX_RTX_DX_LABEL_KEYS) %in% c(names(AUTOIMMUNE_DX_CODES$icd10), names(AUTOIMMUNE_DX_CODES$icd9)))
+)
+
+# MTX_RTX_EXCLUSION_SWITCH (env R2192_EXCLUSION, default on): TRUE applies the exclusion in the cohort
+# rule; "off"/"FALSE"/"0" reproduces the pre-219.2 cohort.
+MTX_RTX_EXCLUSION_SWITCH <- !toupper(Sys.getenv("R2192_EXCLUSION", "ON")) %in% c("OFF", "FALSE", "0", "NO")
+
+# MTX_RTX_BOTH_DRUGS_RULE (env R2192_BOTH_RULE, default "each"; WORKING ASSUMPTION, GG to confirm):
+# a patient who received both drugs is kept only if EVERY received drug has a listed diagnosis ("each");
+# "any" keeps the patient if AT LEAST ONE received drug has a listed diagnosis.
+MTX_RTX_BOTH_DRUGS_RULE <- tolower(Sys.getenv("R2192_BOTH_RULE", "each"))
+stopifnot("MTX_RTX_BOTH_DRUGS_RULE must be 'each' or 'any' (env R2192_BOTH_RULE)" =
+            MTX_RTX_BOTH_DRUGS_RULE %in% c("each", "any"))
+
 # Phase 201: ABVD regimen components as canonical drug tokens (post canonicalize_drug_name).
 # Canonical forms confirmed: canonicalize_drug_name maps "bleomycin sulfate" -> "Bleomycin"
 # is NOT in DRUG_NAME_ALIASES (bleomycin enters as the bare generic "Bleomycin" only);
