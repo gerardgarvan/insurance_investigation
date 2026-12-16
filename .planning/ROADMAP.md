@@ -1261,6 +1261,7 @@ Plans:
 - [ ] **Phase 219.2: Methotrexate/rituximab exclusion (drug-matched)** (INSERTED) -- D03 remove all, D14 drug-matched diagnoses, D16 no registry exemption; last step of the cohort rule
 - [ ] **Phase 219.3: Death-date rule, 14 days to last treatment encounter** (INSERTED) -- D05: ignore death when last treatment encounter is 14+ days after it; config-switchable, old rule reproducible
 - [ ] **Phase 219.4: ADI 5-digit fallback, population-weighted average** (INSERTED) -- D10 = A: tier-4 ZIP5 ADI from the population-weighted average (Analytic Manual); config-switchable, `median` reproduces delivered values
+- [ ] **Phase 219.5: Brentuximab, nivolumab and pembrolizumab labels and flags** (INSERTED) -- own treatment-type label per drug; `ever_nivolumab` and `ever_pembrolizumab` flags; config-switchable, old `Immunotherapy` behaviour reproducible (LBL-01..LBL-08)
 - [ ] **Phase 220: Rerun Chain and Hand-off Files for AC** -- backup, HiPerGator rerun, R/88, AC flags and cover note (CHAIN-01, HAND-01..04)
 - [ ] **Phase 221: AM Write-back and Registration** -- AM text docx, decision log, REFERENCE_MANUAL regeneration, script registration (DOC-01..04)
 
@@ -1348,6 +1349,19 @@ Plans:
   3. `output/219_4_adi_fallback_<date>.xlsx` with provenance counts and before/after ADI (HiPerGator: PENDING)
 **Plans**: 1 plan (219.4-01 code complete locally; HiPerGator run pending)
 
+### Phase 219.5: Brentuximab, nivolumab and pembrolizumab labels and flags (INSERTED, Analytic Manual §4 "Brentux and Nivolumab")
+**Goal**: Give brentuximab, nivolumab and pembrolizumab their own treatment-type labels on the Gantt outputs; add patient-level `ever_nivolumab` and `ever_pembrolizumab` flags alongside `ever_brentuximab`. No relapse variable in this phase.
+**Depends on**: Phase 199, Phase 201, Phase 219.3
+**Decisions**: D06 (GG 2026-12-10); refinement GG 2026-12-16; working assumptions in `219.5-CONTEXT.md` (GG to confirm)
+**Requirements**: LBL-01 .. LBL-08
+**Success Criteria**:
+  1. Three new treatment types in all type lists; `R2195_OWN_LABELS=off` reproduces pre-phase outputs
+  2. `ever_nivolumab` and `ever_pembrolizumab` written to `gantt_episodes_180.csv`; `ever_brentuximab` unchanged for every patient
+  3. BV+AVD / Nivo+AVD detection and `abvd_episode` / `avd_episode` / `ever_abvd` / `ever_avd` give identical values before and after
+  4. `output/219_5_drug_label_report_<date>.xlsx` with old-vs-new type crosswalk and `ever_*` counts (HiPerGator: PENDING)
+  5. R/88 block; AM insertion for the "Brentux and Nivolumab" domain
+**Plans**: 3 plans (not yet planned)
+
 ### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
 **Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.
 **Depends on**: Phases 217, 218, 219
@@ -1380,6 +1394,8 @@ Plans:
 | 218.1 DOB Discrepancy Table | 0/1 | Local done, pending HiPerGator | - |
 | 219.2 MTX/RTX Exclusion | 0/1 | Local done, pending HiPerGator | - |
 | 219.3 Death-date rule | 0/1 | Local done, pending HiPerGator | - |
+| 219.4 ADI 5-digit fallback | 0/1 | Local done, pending HiPerGator | - |
+| 219.5 Drug labels | 0/3 | Not planned | - |
 | 219. Cohort Rules | 0/? | Not planned | - |
 | 220. Rerun Chain + AC Hand-off | 0/? | Not planned | - |
 | 221. AM Write-back | 0/? | Not planned | - |

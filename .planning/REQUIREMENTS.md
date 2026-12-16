@@ -43,3 +43,30 @@ Decision support only. Read-only: scenarios computed in memory; no default, mapp
 | INS-01 .. INS-05 | 222 |
 | ADI-01 .. ADI-05 | 223 |
 | DOC-01, DOC-02 | 224 |
+
+---
+
+## v3.16 Phase 219.5 — Brentuximab, nivolumab and pembrolizumab labels and flags (INSERTED)
+
+Source brief: `.planning/phases/219.5-drug-labels-brentuximab-nivolumab-pembrolizumab/219.5-DRUG-LABELS-BRIEF.md`.
+
+### CFG — Config constants, type lists and switch (Plan 219.5-01)
+- [ ] **LBL-01**: New constants in `R/00_config.R`: label strings for the three drugs, code sets per drug (HCPCS, RxNorm, name patterns), `DRUG_OWN_LABELS_SWITCH` (env `R2195_OWN_LABELS`, default on). `stopifnot`: the three code sets are disjoint and each is a subset of the current immunotherapy code lists.
+- [ ] **LBL-03**: `TREATMENT_TYPES`, `GANTT_TREATMENT_TYPES`, `TREATMENT_TYPE_COLORS` and `DEATH_RULE_TREATMENT_TYPES` include the three new types. Colours distinct from the existing nine.
+
+### FLAG — Classification, flags and Gantt columns (Plan 219.5-02)
+- [ ] **LBL-02**: Treatment classification assigns the new type to rows whose triggering code or resolved drug name belongs to one of the three drugs, in every source table (PROCEDURES, PRESCRIBING, MED_ADMIN, DISPENSING). Applied where treatment type is first assigned, so episodes are built on the new types.
+- [ ] **LBL-04**: `IMMUNE_DRUG_DEFS` gains `Nivolumab` and `Pembrolizumab` entries; its `stopifnot` is updated. `build_immune_flags()` returns `ever_nivolumab` and `ever_pembrolizumab`.
+- [ ] **LBL-05**: R/142 writes the two new columns to `gantt_episodes_180.csv` after `ever_brentuximab`. Column count and order documented in the schema file; R/206 and any reader that selects columns by position is checked.
+- [ ] **LBL-06**: BV+AVD and Nivo+AVD detection, `abvd_episode`, `avd_episode`, `ever_abvd`, `ever_avd` give the same values before and after the relabel. Any difference stops the run with the patient count.
+
+### REPORT — Before/after report and documentation (Plan 219.5-03)
+- [ ] **LBL-07**: Before/after report `R/219_5_drug_label_report.R` (read-only): rows, episodes and patients by treatment type old vs new; crosswalk table old type → new type; counts for the three `ever_*` flags; death dates whose resolved value changes; episodes that split. Counts 1–10 shown as `<11`. Checks the report must pass: new-type rows + remaining Immunotherapy = prior Immunotherapy; `ever_brentuximab` unchanged; `R2195_OWN_LABELS=off` outputs equal pre-phase outputs.
+- [ ] **LBL-08**: R/88 block for Phase 219.5, tests for helpers, `R/SCRIPT_INDEX.md`, ROADMAP and STATE entries, and a dated Analytic Manual insertion for the "Brentux and Nivolumab" domain (relapse bucket recorded as deferred).
+
+### Traceability (Phase 219.5)
+| Requirement | Plan |
+|-------------|------|
+| LBL-01, LBL-03 | 219.5-01 |
+| LBL-02, LBL-04, LBL-05, LBL-06 | 219.5-02 |
+| LBL-07, LBL-08 | 219.5-03 |
