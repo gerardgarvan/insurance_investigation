@@ -901,6 +901,15 @@ IMMUNE_FLAG_DRUGS <- c("Rituximab", "Methotrexate")
 # canonicalize_drug_name maps — J9042 and RxNorm 1147327/1147324/1147323 all resolve to this label).
 BRENTUXIMAB_DRUG <- "Brentuximab Vedotin"
 
+# Phase 219.5 — per-drug treatment-type labels switch
+# When TRUE (default) each of the three drugs gets its own type string.
+# Set env var R2195_OWN_LABELS=off to restore the pre-219.5 Immunotherapy label for all three.
+DRUG_OWN_LABELS_SWITCH <- !identical(Sys.getenv("R2195_OWN_LABELS"), "off")
+
+BRENTUXIMAB_LABEL   <- "Brentuximab Vedotin"   # unchanged from BRENTUXIMAB_DRUG; kept for symmetry
+NIVOLUMAB_LABEL     <- "Nivolumab"
+PEMBROLIZUMAB_LABEL <- "Pembrolizumab"
+
 # IMMUNE_DRUG_DEFS: Phase 199 full-history drug exposure (D-02b, 2026-11-12).
 # immune_flag / ever_brentuximab use drug exposure from the patient's ENTIRE record:
 # Gantt episode drug_names UNION a direct search of PROCEDURES, PRESCRIBING, MED_ADMIN
@@ -1000,7 +1009,10 @@ DEATH_RULE_DETAIL_RDS <- {
   if (nzchar(v)) v else file.path(CONFIG$cache$outputs_dir, "treatment_episode_detail_180.rds")
 }
 DEATH_RULE_DETAIL_PINNED <- nzchar(Sys.getenv("R2193_DETAIL_RDS", ""))
-DEATH_RULE_TREATMENT_TYPES <- c("Chemotherapy", "Immunotherapy", "Radiation", "Proton Therapy", "SCT")
+DEATH_RULE_TREATMENT_TYPES <- c(
+  "Chemotherapy", "Immunotherapy", "Radiation", "Proton Therapy", "SCT",
+  if (DRUG_OWN_LABELS_SWITCH) c(BRENTUXIMAB_LABEL, NIVOLUMAB_LABEL, PEMBROLIZUMAB_LABEL)
+)
 stopifnot("DEATH_RULE_BASIS must be 'last_treatment' or 'any_activity' (env R2193_DEATH_BASIS)" =
             DEATH_RULE_BASIS %in% c("last_treatment", "any_activity"),
           "DEATH_RULE_GRACE_DAYS must be a non-negative integer (env R2193_DEATH_GRACE)" =
@@ -4407,21 +4419,34 @@ SURVIVORSHIP_CODES <- list(
 # ------------------------------------------------------------------------------
 
 # Standard treatment types for analysis (used across treatment inventory, duration, episode scripts)
-TREATMENT_TYPES <- c("Chemotherapy", "Radiation", "Proton Therapy", "SCT", "Immunotherapy")
+TREATMENT_TYPES <- c(
+  "Chemotherapy", "Radiation", "Proton Therapy", "SCT", "Immunotherapy",
+  if (DRUG_OWN_LABELS_SWITCH) c(BRENTUXIMAB_LABEL, NIVOLUMAB_LABEL, PEMBROLIZUMAB_LABEL)
+)
 
 # Treatment type colors for xlsx styling (8-char hex with FF alpha prefix)
 # Canonical palette covering all treatment analysis and Gantt visualization needs
-TREATMENT_TYPE_COLORS <- list(
-  Chemotherapy      = list(fill = "FFDCEEFB", font = "FF0B5394"), # light blue / dark blue
-  Radiation         = list(fill = "FFDDF4E1", font = "FF274E13"), # light green / dark green
-  `Proton Therapy`  = list(fill = "FFFDE7CC", font = "FF8B4513"), # light orange / saddle brown
-  SCT               = list(fill = "FFFFF4D6", font = "FF7F6000"), # light yellow / dark olive
-  Immunotherapy     = list(fill = "FFE8DCF4", font = "FF4C1D7A"), # light purple / dark purple
-  `HL Diagnosis`    = list(fill = "FFFFF0D6", font = "FF8B6914"), # light gold / dark gold
-  Death             = list(fill = "FFFDE8E8", font = "FF991B1B"), # light red / dark red
-  `Supportive Care` = list(fill = "FFD5F5F0", font = "FF0E6655"), # light teal / dark teal
-  Unrelated         = list(fill = "FFF3F4F6", font = "FF6B7280") # light gray / medium gray
+TREATMENT_TYPE_COLORS <- c(
+  list(
+    Chemotherapy      = list(fill = "FFDCEEFB", font = "FF0B5394"), # light blue / dark blue
+    Radiation         = list(fill = "FFDDF4E1", font = "FF274E13"), # light green / dark green
+    `Proton Therapy`  = list(fill = "FFFDE7CC", font = "FF8B4513"), # light orange / saddle brown
+    SCT               = list(fill = "FFFFF4D6", font = "FF7F6000"), # light yellow / dark olive
+    Immunotherapy     = list(fill = "FFE8DCF4", font = "FF4C1D7A"), # light purple / dark purple
+    `HL Diagnosis`    = list(fill = "FFFFF0D6", font = "FF8B6914"), # light gold / dark gold
+    Death             = list(fill = "FFFDE8E8", font = "FF991B1B"), # light red / dark red
+    `Supportive Care` = list(fill = "FFD5F5F0", font = "FF0E6655"), # light teal / dark teal
+    Unrelated         = list(fill = "FFF3F4F6", font = "FF6B7280") # light gray / medium gray
+  ),
+  if (DRUG_OWN_LABELS_SWITCH) list(
+    `Brentuximab Vedotin` = list(fill = "FFD5F5D5", font = "FF1A6B1A"), # light green / dark green (#2CA02C)
+    Nivolumab             = list(fill = "FFF5D5D5", font = "FF8B1A1A"), # light red / dark red (#D62728)
+    Pembrolizumab         = list(fill = "FFE8D5F5", font = "FF5B2D7A")  # light purple / dark purple (#9467BD)
+  )
 )
+
+# DRUG_OWN_LABELS disjoint-code guard — populated in Phase 219.5-02 after code sets defined
+# stopifnot(length(intersect(BV_RXNORM_CUIS, NIVO_RXNORM_CUIS)) == 0, ...)
 
 # Treatment types recognized as part of the Gantt treatment category
 # Includes standard treatments + HL Diagnosis (Gantt timeline marker treated as treatment)
