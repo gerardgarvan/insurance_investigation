@@ -18,7 +18,8 @@ test_that("config defaults: last_treatment, 14 days, inclusive", {
   expect_identical(DEATH_RULE_GRACE_DAYS, 14L)
   expect_true(DEATH_RULE_INCLUSIVE)
   expect_setequal(DEATH_RULE_TREATMENT_TYPES,
-                  c("Chemotherapy", "Immunotherapy", "Radiation", "Proton Therapy", "SCT"))
+                  c("Chemotherapy", "Immunotherapy", "Radiation", "Proton Therapy", "SCT",
+                    if (DRUG_OWN_LABELS_SWITCH) c("Brentuximab Vedotin", "Nivolumab", "Pembrolizumab")))
 })
 
 test_that("last_treatment basis: 13 kept, 14 and 15 ignored (inclusive)", {

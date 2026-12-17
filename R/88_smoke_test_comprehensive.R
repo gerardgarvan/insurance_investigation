@@ -7525,8 +7525,8 @@ if (!file.exists(gantt_180_path_bb)) {
 } else {
   gantt_180_hdr_bb <- names(readr::read_csv(gantt_180_path_bb, n_max = 0L,
     col_types = readr::cols(.default = readr::col_character()), show_col_types = FALSE))
-  p1922_chk("AUTOIMMUNE-FLAG-192.2 [c2] gantt_episodes_180.csv has 34 columns", # 34 since v3.15 (Phase 210 avd_episode/ever_avd at 33-34; 32 since Phase 201b)
-    length(gantt_180_hdr_bb) == 34L)
+  p1922_chk("AUTOIMMUNE-FLAG-192.2 [c2] gantt_episodes_180.csv has 36 columns", # 36 since Phase 219.5 (ever_nivolumab/ever_pembrolizumab at 35-36; 34 since v3.15)
+    length(gantt_180_hdr_bb) == 36L)
   # (d) autoimmune_dx_code_system is at position 23 (cols 24-26 added in Phase 199)
   p1922_chk("AUTOIMMUNE-FLAG-192.2 [d2] gantt_episodes_180.csv autoimmune_dx_code_system at position 23",
     which(names(readr::read_csv(gantt_180_path_bb, n_max = 0L,
@@ -7675,8 +7675,8 @@ if (!file.exists(gantt_180_path_bc)) {
   g180_bc <- readr::read_csv(gantt_180_path_bc, n_max = 0L,
     col_types = readr::cols(.default = readr::col_character()), show_col_types = FALSE)
   g180_nms <- names(g180_bc)
-  p199_chk("IMMUNE-FLAG-199 [c1] gantt_episodes_180.csv has 34 columns", # 34 since v3.15 (Phase 210 avd_episode/ever_avd at 33-34; 32 since Phase 201b)
-    length(g180_nms) == 34L)
+  p199_chk("IMMUNE-FLAG-199 [c1] gantt_episodes_180.csv has 36 columns", # 36 since Phase 219.5 (ever_nivolumab/ever_pembrolizumab at 35-36; 34 since v3.15)
+    length(g180_nms) == 36L)
   p199_chk("IMMUNE-FLAG-199 [c2] immune_flag at column 24",
     isTRUE(g180_nms[24L] == "immune_flag"))
   p199_chk("IMMUNE-FLAG-199 [c3] ever_brentuximab at column 25",
@@ -7953,7 +7953,7 @@ p201_chk("ABVD-TR-201 [a6] build_tr_lymphoma_flags() exists",
 # Real-data checks — skip all when gantt_episodes_180.csv is absent
 gantt_180_path_bd <- file.path(CONFIG$output_dir, "gantt_episodes_180.csv")
 if (!file.exists(gantt_180_path_bd)) {
-  p201_skip_fn("ABVD-TR-201 [c1] 34 columns (file absent — run R/142 first)")  # 34 since v3.15
+  p201_skip_fn("ABVD-TR-201 [c1] 36 columns (file absent — run R/142 first)")  # 36 since Phase 219.5
   p201_skip_fn("ABVD-TR-201 [c2] ever_abvd at column 27 (file absent)")
   p201_skip_fn("ABVD-TR-201 [c3] abvd_episode at column 28 (file absent)")
   p201_skip_fn("ABVD-TR-201 [c4] tr_hl_dx at column 29 (file absent)")
@@ -7985,8 +7985,8 @@ if (!file.exists(gantt_180_path_bd)) {
   g180_bd_nms <- names(g180_bd)
 
   # [c1]--[c7] column count and positions
-  p201_chk("ABVD-TR-201 [c1] gantt_episodes_180.csv has 34 columns",  # 34 since v3.15 (Phase 210 adds 33-34)
-    length(g180_bd_nms) == 34L)
+  p201_chk("ABVD-TR-201 [c1] gantt_episodes_180.csv has 36 columns",  # 36 since Phase 219.5 (adds 35-36; 34 since v3.15)
+    length(g180_bd_nms) == 36L)
   p201_chk("ABVD-TR-201 [c2] ever_abvd at column 27",
     isTRUE(g180_bd_nms[27L] == "ever_abvd"))
   p201_chk("ABVD-TR-201 [c3] abvd_episode at column 28",
@@ -8445,7 +8445,7 @@ if (file.exists(p206_live) && file.exists(p206_pre)) {
   p206_g   <- utils::read.csv(p206_live, colClasses = "character", na.strings = "", check.names = FALSE)
   p206_old <- utils::read.csv(p206_pre,  colClasses = "character", na.strings = "", check.names = FALSE)
 
-  p206_chk("DECISIONS-206 [b] delivered file has 34 columns (v3.15)", ncol(p206_g) == 34L)
+  p206_chk("DECISIONS-206 [b] delivered file has 36 columns (Phase 219.5)", ncol(p206_g) == 36L)
   # [c] RETIRED in Phase 213 (v3.15): "abvd_class value set unchanged from pre-decisions (no 205-only
   # labels)" is superseded by DEC-213-01 (2026-11-17), which ships Phase 205 regimen labels for all
   # rows. The value-set check now lives in ABVD-TR-201 [d3]. Not loosened: replaced.
@@ -8468,7 +8468,7 @@ if (file.exists(p206_live) && file.exists(p206_pre)) {
   p206_chk("DECISIONS-206 [e] ever_abvd and ever_abvd_plus constant within patient",
            p206_const("ever_abvd") && p206_const("ever_abvd_plus"))
 } else {
-  for (p206_l in c("[b] 34 columns", "[d] GnRH-only ABVD_PLUS", "[e] flags constant within patient")) {
+  for (p206_l in c("[b] 36 columns", "[d] GnRH-only ABVD_PLUS", "[e] flags constant within patient")) {
     p206_skip_fn(paste0("DECISIONS-206 ", p206_l, " -- output/gantt_episodes_180.csv or pre-decisions copy absent; run R/206 on HiPerGator"))
   }
 }
@@ -8746,7 +8746,9 @@ p2193_s <- p213_rd("R/219_3_death_rule_report.R")
 check("Phase 219.3: config defaults are last_treatment / 14 / inclusive; treatment types are the five detail types",
       exists("DEATH_RULE_BASIS") && identical(DEATH_RULE_BASIS, "last_treatment") &&
         identical(DEATH_RULE_GRACE_DAYS, 14L) && isTRUE(DEATH_RULE_INCLUSIVE) &&
-        setequal(DEATH_RULE_TREATMENT_TYPES, c("Chemotherapy", "Immunotherapy", "Radiation", "Proton Therapy", "SCT")))
+        setequal(DEATH_RULE_TREATMENT_TYPES,
+                 c("Chemotherapy", "Immunotherapy", "Radiation", "Proton Therapy", "SCT",
+                   if (DRUG_OWN_LABELS_SWITCH) c("Brentuximab Vedotin", "Nivolumab", "Pembrolizumab"))))
 check("Phase 219.3: old defaults (any_activity, 30, not inclusive) reproduce the Phase 161 expectations (30 d plausible, 31 d implausible)",
       { p2193_d <- function(g) resolve_death_date(dplyr::tibble(ID = "a", DEATH_DATE = as.Date("2020-01-01"), DEATH_SOURCE = NA_character_),
                                                   dplyr::tibble(ID = "a", last_observed = as.Date("2020-01-01") + g),

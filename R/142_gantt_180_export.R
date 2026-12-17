@@ -95,7 +95,9 @@ EPISODES_SCHEMA <- c(
   # Phase 201b: + abvd_class, ever_abvd_plus (+2 columns, now 32 total)
   "abvd_class", "ever_abvd_plus",
   # Phase 210: + avd_episode, ever_avd (+2 columns, now 34 total)
-  "avd_episode", "ever_avd"
+  "avd_episode", "ever_avd",
+  # Phase 219.5: + ever_nivolumab, ever_pembrolizumab (+2 columns, now 36 total)
+  "ever_nivolumab", "ever_pembrolizumab"
 )
 
 DETAIL_SCHEMA <- c(
@@ -736,11 +738,13 @@ stopifnot(
   "build_immune_flags: covers every patient" =
     setequal(imm_full$patient_id, unique(episodes_export$patient_id))
 )
-imm <- imm_full |> dplyr::select(patient_id, immune_flag, ever_brentuximab, immune_flag_dx)
+imm <- imm_full |> dplyr::select(patient_id, immune_flag, ever_brentuximab, immune_flag_dx,
+                                  ever_nivolumab, ever_pembrolizumab)
 n0 <- nrow(episodes_export)
 episodes_export <- dplyr::left_join(episodes_export, imm, by = "patient_id") |>
   dplyr::mutate(
-    dplyr::across(c(immune_flag, ever_brentuximab), ~ dplyr::coalesce(.x, FALSE)),
+    dplyr::across(c(immune_flag, ever_brentuximab, ever_nivolumab, ever_pembrolizumab),
+                  ~ dplyr::coalesce(.x, FALSE)),
     immune_flag_dx = dplyr::coalesce(immune_flag_dx, "")
   )
 stopifnot(
@@ -785,9 +789,11 @@ stopifnot(
 
   # D-02b: full-history drug exposure = Gantt drug_names UNION raw CDM (all dates)
   message("  Drug exposure source (D-02b, patient-level):")
-  for (dd in list(c("Rituximab",    "has_rituximab_gantt",    "has_rituximab_raw"),
-                  c("Methotrexate", "has_methotrexate_gantt", "has_methotrexate_raw"),
-                  c("Brentuximab",  "ever_brentuximab_gantt", "ever_brentuximab_raw"))) {
+  for (dd in list(c("Rituximab",     "has_rituximab_gantt",      "has_rituximab_raw"),
+                  c("Methotrexate",  "has_methotrexate_gantt",   "has_methotrexate_raw"),
+                  c("Brentuximab",   "ever_brentuximab_gantt",   "ever_brentuximab_raw"),
+                  c("Nivolumab",     "ever_nivolumab_gantt",     "ever_nivolumab_raw"),
+                  c("Pembrolizumab", "ever_pembrolizumab_gantt", "ever_pembrolizumab_raw"))) {
     gg <- imm_full[[dd[2]]]; rr <- imm_full[[dd[3]]]
     message(glue("    {dd[1]}: Gantt {fmt_sup(sum(gg))}, raw {fmt_sup(sum(rr))}, ",
                  "union {fmt_sup(sum(gg | rr))} (raw-only {fmt_sup(sum(rr & !gg))}, ",
@@ -805,9 +811,11 @@ stopifnot(
   # Save patient-level drug exposure for R/88 union check (D-200 fix)
   local({
     gantt_col_map <- list(
-      Rituximab    = "has_rituximab_gantt",
-      Methotrexate = "has_methotrexate_gantt",
-      Brentuximab  = "ever_brentuximab_gantt"
+      Rituximab     = "has_rituximab_gantt",
+      Methotrexate  = "has_methotrexate_gantt",
+      Brentuximab   = "ever_brentuximab_gantt",
+      Nivolumab     = "ever_nivolumab_gantt",
+      Pembrolizumab = "ever_pembrolizumab_gantt"
     )
     raw_exp_now <- attr(imm_full, "raw_exposure")
     rows <- lapply(names(gantt_col_map), function(drug) {
@@ -1196,7 +1204,12 @@ episodes_export <- episodes_export %>%
     # Phase 201b: ABVD class and patient-level ABVD_PLUS flag (+2 columns, now 32 total)
     abvd_class, ever_abvd_plus,
     # Phase 210: + avd_episode, ever_avd (+2 columns, now 34 total)
-    avd_episode, ever_avd
+    avd_episode, ever_avd,
+    # Phase 219.5: + ever_nivolumab, ever_pembrolizumab (+2 columns, now 36 total)
+    # col 35: ever_nivolumab     — TRUE if patient ever received Nivolumab (Phase 219.5)
+    # col 36: ever_pembrolizumab — TRUE if patient ever received Pembrolizumab (Phase 219.5)
+    # R/206 reads by name (not position); no positional index update needed.
+    ever_nivolumab, ever_pembrolizumab
   )
 
 detail_export <- detail_export %>%

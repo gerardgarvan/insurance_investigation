@@ -62,6 +62,8 @@ SCHEMA_32 <- c(
 )
 # Phase 210: same order as R/142 EPISODES_SCHEMA
 SCHEMA_34 <- c(SCHEMA_32, "avd_episode", "ever_avd")
+# Phase 219.5: Nivolumab and Pembrolizumab patient-level flags (+2 columns, now 36 total)
+SCHEMA_36 <- c(SCHEMA_34, "ever_nivolumab", "ever_pembrolizumab")
 
 fmt_sup <- function(n) if (n >= 1L && n <= 10L) "<11" else format(n, big.mark = ",")
 qc_fail <- function(...) stop("R/206 QC FAIL: ", ..., call. = FALSE)
@@ -148,14 +150,14 @@ out$ever_avd     <- tf(patient_ever_flag(out$patient_id, fl$avd_episode))
 ever_plus_pt <- tapply(!is.na(out$abvd_class) & out$abvd_class == "ABVD_PLUS",
                        out$patient_id, any)
 out$ever_abvd_plus <- as.character(ifelse(ever_plus_pt[out$patient_id], "TRUE", "FALSE"))
-out <- out[, SCHEMA_34]
+out <- out[, SCHEMA_36]
 n_jfb <- sum(fl$abvd_jcode_fallback)
 
 # ---- QC: results ----------------------------------------------------------------
 message("\nQC")
-if (!identical(names(out), SCHEMA_34)) qc_fail("output schema differs from the 34-column schema")
+if (!identical(names(out), SCHEMA_36)) qc_fail("output schema differs from the 36-column schema")
 if (nrow(out) != EXPECTED_ROWS)        qc_fail("output row count changed")
-qc_ok(sprintf("schema identical (34 columns, same order); rows = %s", fmt_sup(nrow(out))))
+qc_ok(sprintf("schema identical (36 columns, same order); rows = %s", fmt_sup(nrow(out))))
 
 new_vals <- setdiff(unique(out$abvd_class[!is.na(out$abvd_class)]),
                     unique(base$abvd_class[!is.na(base$abvd_class)]))
@@ -241,7 +243,7 @@ is_text <- vapply(out, function(x) is.character(utils::type.convert(x, as.is = T
                   logical(1))
 utils::write.csv(out, LIVE_GANTT, row.names = FALSE, na = "", quote = which(is_text))
 chk <- read_chr(LIVE_GANTT)
-if (!identical(names(chk), SCHEMA_34) || nrow(chk) != EXPECTED_ROWS) qc_fail("written file failed read-back check")
+if (!identical(names(chk), SCHEMA_36) || nrow(chk) != EXPECTED_ROWS) qc_fail("written file failed read-back check")
 if (!identical(chk, out)) { bad <- names(out)[!vapply(names(out), function(cn) identical(chk[[cn]], out[[cn]]), NA)]; qc_fail("written file does not round-trip to the in-memory result; columns: ", paste(bad, collapse = ","), "; attrs equal: ", isTRUE(all.equal(attributes(chk), attributes(out)))) }
 message("  wrote ", LIVE_GANTT, " (", ncol(chk), " columns, ", fmt_sup(nrow(chk)), " rows); read-back OK")
 

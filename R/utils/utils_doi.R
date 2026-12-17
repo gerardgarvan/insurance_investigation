@@ -534,11 +534,14 @@ build_immune_flags <- function(ids,
                                codes      = IMMUNE_FLAG_DX_CODES,
                                drugs      = IMMUNE_FLAG_DRUGS,
                                brentuximab = BRENTUXIMAB_DRUG,
+                               nivolumab   = "Nivolumab",
+                               pembrolizumab = "Pembrolizumab",
                                sentinel   = SENTINEL_CUTOFF,
-                               raw_history = TRUE) {
+                               raw_history = TRUE,
+                               aim_fn     = build_autoimmune_dx_flags) {
 
   # --- 1. Diagnosis flags (DuckDB query) ---
-  aim_out <- build_autoimmune_dx_flags(ids, sentinel = sentinel, codes = codes,
+  aim_out <- aim_fn(ids, sentinel = sentinel, codes = codes,
                                        return_records = TRUE)
   aim_flags   <- aim_out$flags
   aim_records <- aim_out$records
@@ -560,12 +563,15 @@ build_immune_flags <- function(ids,
       .groups   = "drop"
     ) |>
     dplyr::mutate(
-      tokens                = strsplit(all_drugs, ";"),
-      has_rituximab_gantt   = vapply(tokens, function(t) drugs[1] %in% trimws(t), logical(1)),
-      has_methotrexate_gantt = vapply(tokens, function(t) drugs[2] %in% trimws(t), logical(1)),
-      ever_brentuximab_gantt = vapply(tokens, function(t) brentuximab %in% trimws(t), logical(1))
+      tokens                 = strsplit(all_drugs, ";"),
+      has_rituximab_gantt    = vapply(tokens, function(t) drugs[1]     %in% trimws(t), logical(1)),
+      has_methotrexate_gantt = vapply(tokens, function(t) drugs[2]     %in% trimws(t), logical(1)),
+      ever_brentuximab_gantt = vapply(tokens, function(t) brentuximab  %in% trimws(t), logical(1)),
+      ever_nivolumab_gantt   = vapply(tokens, function(t) nivolumab    %in% trimws(t), logical(1)),
+      ever_pembrolizumab_gantt = vapply(tokens, function(t) pembrolizumab %in% trimws(t), logical(1))
     ) |>
-    dplyr::select(patient_id, has_rituximab_gantt, has_methotrexate_gantt, ever_brentuximab_gantt)
+    dplyr::select(patient_id, has_rituximab_gantt, has_methotrexate_gantt, ever_brentuximab_gantt,
+                  ever_nivolumab_gantt, ever_pembrolizumab_gantt)
 
   # --- 2b. Raw full-history exposure (D-02b) ---
   base <- tibble::tibble(patient_id = unique(as.character(ids)))
@@ -573,15 +579,18 @@ build_immune_flags <- function(ids,
     raw_exp <- get_drug_exposure_ids(base$patient_id)
     raw_flags <- base |>
       dplyr::mutate(
-        has_rituximab_raw    = patient_id %in% raw_exp$ID[raw_exp$drug == drugs[1]],
-        has_methotrexate_raw = patient_id %in% raw_exp$ID[raw_exp$drug == drugs[2]],
-        ever_brentuximab_raw = patient_id %in% raw_exp$ID[raw_exp$drug == brentuximab]
+        has_rituximab_raw      = patient_id %in% raw_exp$ID[raw_exp$drug == drugs[1]],
+        has_methotrexate_raw   = patient_id %in% raw_exp$ID[raw_exp$drug == drugs[2]],
+        ever_brentuximab_raw   = patient_id %in% raw_exp$ID[raw_exp$drug == brentuximab],
+        ever_nivolumab_raw     = patient_id %in% raw_exp$ID[raw_exp$drug == nivolumab],
+        ever_pembrolizumab_raw = patient_id %in% raw_exp$ID[raw_exp$drug == pembrolizumab]
       )
   } else {
     raw_exp <- tibble::tibble(ID = character(0), drug = character(0), source = character(0))
     raw_flags <- base |>
       dplyr::mutate(has_rituximab_raw = FALSE, has_methotrexate_raw = FALSE,
-                    ever_brentuximab_raw = FALSE)
+                    ever_brentuximab_raw = FALSE, ever_nivolumab_raw = FALSE,
+                    ever_pembrolizumab_raw = FALSE)
   }
 
   # --- 3. Combine ---
@@ -594,12 +603,16 @@ build_immune_flags <- function(ids,
     dplyr::left_join(raw_flags, by = "patient_id") |>
     dplyr::mutate(
       dplyr::across(c(has_rituximab_gantt, has_methotrexate_gantt, ever_brentuximab_gantt,
+                      ever_nivolumab_gantt, ever_pembrolizumab_gantt,
                       has_rituximab_raw, has_methotrexate_raw, ever_brentuximab_raw,
+                      ever_nivolumab_raw, ever_pembrolizumab_raw,
                       has_immune_flag_dx, qc_immune_dx_no_valid_date),
                     ~ dplyr::coalesce(.x, FALSE)),
-      has_rituximab    = has_rituximab_gantt    | has_rituximab_raw,
-      has_methotrexate = has_methotrexate_gantt | has_methotrexate_raw,
-      ever_brentuximab = ever_brentuximab_gantt | ever_brentuximab_raw,
+      has_rituximab      = has_rituximab_gantt      | has_rituximab_raw,
+      has_methotrexate   = has_methotrexate_gantt   | has_methotrexate_raw,
+      ever_brentuximab   = ever_brentuximab_gantt   | ever_brentuximab_raw,
+      ever_nivolumab     = ever_nivolumab_gantt     | ever_nivolumab_raw,
+      ever_pembrolizumab = ever_pembrolizumab_gantt | ever_pembrolizumab_raw,
       immune_flag = (has_rituximab | has_methotrexate) & has_immune_flag_dx
     )
 
@@ -631,16 +644,21 @@ build_immune_flags <- function(ids,
     )
 
   # Assertions
-  stopifnot("build_immune_flags: duplicate patient_ids" = !anyDuplicated(out$patient_id))
-  stopifnot("build_immune_flags: immune_flag NA" = !anyNA(out$immune_flag))
-  stopifnot("build_immune_flags: ever_brentuximab NA" = !anyNA(out$ever_brentuximab))
+  stopifnot("build_immune_flags: duplicate patient_ids"   = !anyDuplicated(out$patient_id))
+  stopifnot("build_immune_flags: immune_flag NA"          = !anyNA(out$immune_flag))
+  stopifnot("build_immune_flags: ever_brentuximab NA"     = !anyNA(out$ever_brentuximab))
+  stopifnot("build_immune_flags: ever_nivolumab NA"       = !anyNA(out$ever_nivolumab))
+  stopifnot("build_immune_flags: ever_pembrolizumab NA"   = !anyNA(out$ever_pembrolizumab))
 
   res <- out |> dplyr::select(patient_id, immune_flag, ever_brentuximab, immune_flag_dx,
+                               ever_nivolumab, ever_pembrolizumab,
                                has_rituximab, has_methotrexate, has_immune_flag_dx,
                                qc_immune_dx_no_valid_date,
                                has_rituximab_gantt, has_rituximab_raw,
                                has_methotrexate_gantt, has_methotrexate_raw,
-                               ever_brentuximab_gantt, ever_brentuximab_raw)
+                               ever_brentuximab_gantt, ever_brentuximab_raw,
+                               ever_nivolumab_gantt, ever_nivolumab_raw,
+                               ever_pembrolizumab_gantt, ever_pembrolizumab_raw)
   attr(res, "raw_exposure") <- raw_exp
   res
 }
