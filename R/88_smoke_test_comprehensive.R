@@ -9005,6 +9005,16 @@ check("Phase 219.5 LBL-row-count: J9042/J9268/J9271/J9299 always in immunotherap
 # apply_own_drug_type() must exist and be callable (Phase 219.5-04)
 check("Phase 219.5 LBL-row-count-b: apply_own_drug_type() defined and callable",
       exists("apply_own_drug_type") && is.function(apply_own_drug_type))
+# Row-count equality: immunotherapy_hcpcs length must equal switch-off length (detection must be switch-invariant)
+p2195_rc_check <- tryCatch({
+  withr::with_envvar(c(R2195_OWN_LABELS = "off"), {
+    cfg_rc88 <- new.env(parent = globalenv())
+    source("R/00_config.R", local = cfg_rc88)
+    length(cfg_rc88$TREATMENT_CODES$immunotherapy_hcpcs) == length(TREATMENT_CODES$immunotherapy_hcpcs)
+  })
+}, error = function(e) FALSE)
+check("Phase 219.5 LBL-row-count-c: immunotherapy_hcpcs length identical with switch on and off",
+      isTRUE(p2195_rc_check))
 # LBL-04: build_immune_flags returns expected columns (structural check; full tests in test-utils-doi-219-5.R)
 bif_cols <- c("immune_flag", "immune_flag_dx", "ever_brentuximab", "ever_nivolumab", "ever_pembrolizumab")
 cat(sprintf("[R/88 219.5] Expected build_immune_flags() cols: %s\n", paste(bif_cols, collapse = ", ")))

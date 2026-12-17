@@ -116,6 +116,21 @@ stopifnot(
 )
 cat("[219.5] HCPCS detection parity: J9042/J9268/J9271/J9299 present in immunotherapy_hcpcs: PASS\n")
 
+# Row-count equality check: immunotherapy_hcpcs must have the same length with switch on and off.
+# If this fails, the detection list is conditional — treatment rows would be dropped when switch is on.
+n_hcpcs_on <- length(TREATMENT_CODES$immunotherapy_hcpcs)
+withr::with_envvar(c(R2195_OWN_LABELS = "off"), {
+  cfg_rc <- new.env(parent = globalenv())
+  source("R/00_config.R", local = cfg_rc)
+  n_hcpcs_off <- length(cfg_rc$TREATMENT_CODES$immunotherapy_hcpcs)
+  stopifnot(
+    "Phase 219.5-04 row-count parity: immunotherapy_hcpcs length differs between switch on and off" =
+      n_hcpcs_on == n_hcpcs_off
+  )
+  cat(sprintf("[219.5] Row-count parity: immunotherapy_hcpcs length switch-on=%d switch-off=%d: PASS\n",
+              n_hcpcs_on, n_hcpcs_off))
+})
+
 # ---- Section 6: Switch-off regression (R2195_OWN_LABELS=off) ----
 
 # When the switch is off, treatment_type for BV/Nivo/Pembro rows must equal "Immunotherapy".
