@@ -964,6 +964,20 @@ warn_date_range(all_detail, "episode_stop",
                 as.Date("1990-01-01"), as.Date("2030-12-31"),
                 script_name = "R/26")
 
+# Phase 219.5-04: Relabel BV/Nivo/Pembro rows from "Immunotherapy" to specific drug type.
+# Keep all_detail_for_loop with original types — the 180-day loop below filters by type
+# and must see "Immunotherapy" (not relabeled labels) to include these rows.
+all_detail_for_loop <- all_detail
+if (DRUG_OWN_LABELS_SWITCH) {
+  all_detail <- all_detail %>%
+    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_code, drug_name))
+  all_episodes <- all_episodes %>%
+    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_codes, drug_names))
+  n_relabeled_det <- sum(all_detail$treatment_type %in%
+                           c(BRENTUXIMAB_LABEL, NIVOLUMAB_LABEL, PEMBROLIZUMAB_LABEL))
+  message(glue("[R/26 219.5] Own-label relabeling: {n_relabeled_det} detail rows relabeled"))
+}
+
 # Save RDS artifacts (now with drug name columns)
 saveRDS(all_episodes, OUTPUT_RDS)
 message(glue("[R/26] treatment_episodes_stage1.rds written — {nrow(all_episodes)} rows"))
@@ -1017,7 +1031,7 @@ for (type in TREATMENT_TYPES) {
   # does not survive into all_detail even though it existed in the per-type
   # dates_df frames used by the 90-day loop. Any non-NA string satisfies
   # calculate_episodes_detailed()'s summarise() reference to source_hint.
-  dates_df_180 <- all_detail %>%
+  dates_df_180 <- all_detail_for_loop %>%   # unrelabeled: keeps original "Immunotherapy" for type filter
     filter(treatment_type == type) %>%
     select(ID = patient_id, treatment_date, triggering_code, ENCOUNTERID, drug_name) %>%
     mutate(source_hint = type)
@@ -1077,6 +1091,17 @@ all_detail_180 <- bind_rows(detail_list_180) %>%
     patient_id, treatment_type, treatment_date, triggering_code, ENCOUNTERID, drug_name,
     episode_number, episode_start, episode_stop, historical_flag
   )
+
+# Phase 219.5-04: Relabel 180-day data before saving RDS (same helper as 90-day above)
+if (DRUG_OWN_LABELS_SWITCH) {
+  all_detail_180 <- all_detail_180 %>%
+    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_code, drug_name))
+  all_episodes_180 <- all_episodes_180 %>%
+    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_codes, drug_names))
+  n_relabeled_180 <- sum(all_detail_180$treatment_type %in%
+                           c(BRENTUXIMAB_LABEL, NIVOLUMAB_LABEL, PEMBROLIZUMAB_LABEL))
+  message(glue("[R/26 219.5] 180-day relabeling: {n_relabeled_180} detail rows relabeled"))
+}
 
 saveRDS(all_episodes_180, OUTPUT_RDS_180)
 message(glue("180-day RDS saved: {OUTPUT_RDS_180} ({nrow(all_episodes_180)} rows)"))

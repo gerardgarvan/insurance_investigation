@@ -310,6 +310,23 @@ detail_export <- detail %>%
 
 message(glue("  Built detail_export: {format(nrow(detail_export), big.mark = ',')} rows, {ncol(detail_export)} columns"))
 
+# Phase 219.5-04: Relabel BV/Nivo/Pembro rows from "Immunotherapy" to specific drug type.
+# apply_own_drug_type() is a no-op when DRUG_OWN_LABELS_SWITCH is off (switch-off regression safe).
+# R/26 applies the same helper before writing its RDS files; this call is a safety net for
+# cases where R/26 output pre-dates Phase 219.5-04 (e.g., stale RDS on HiPerGator).
+if (DRUG_OWN_LABELS_SWITCH) {
+  detail_export <- detail_export %>%
+    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_code, drug_name))
+  episodes_export <- episodes_export %>%
+    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_codes, drug_names))
+  message(sprintf(
+    "[R/142 219.5] Relabeled: BV=%d, Nivo=%d, Pembro=%d episodes",
+    sum(episodes_export$treatment_type == BRENTUXIMAB_LABEL, na.rm = TRUE),
+    sum(episodes_export$treatment_type == NIVOLUMAB_LABEL,   na.rm = TRUE),
+    sum(episodes_export$treatment_type == PEMBROLIZUMAB_LABEL, na.rm = TRUE)
+  ))
+}
+
 
 # --- Phase 115: episode_dx_7day_confirmed ---
 

@@ -911,11 +911,11 @@ NIVOLUMAB_LABEL     <- "Nivolumab"
 PEMBROLIZUMAB_LABEL <- "Pembrolizumab"
 
 # Phase 219.5 — per-drug code sets (RxNorm CUIs and HCPCS)
-# J9042 (Brentuximab) and J9299 (Nivolumab) are absent from the code-to-type map.
-# Their type currently resolves via DRUG_NAME_ALIASES -> "Brentuximab Vedotin" / "Nivolumab"
-# (which already match the new label strings) PLUS listing in immunotherapy_hcpcs.
-# When DRUG_OWN_LABELS_SWITCH is on, they are removed from immunotherapy_hcpcs so the
-# alias-resolved type is used directly (no duplicate Immunotherapy assignment).
+# J9042 (Brentuximab) and J9299 (Nivolumab) are absent from the DRUG_GROUPINGS code-to-type map
+# (which drives drug_group in R/28, not treatment_type). Their treatment_type is set to
+# "Immunotherapy" by R/26's detection loop, then relabeled by apply_own_drug_type() downstream.
+# J9268/J9271 (Pembrolizumab) are in DRUG_GROUPINGS for drug_group classification only.
+# All four HCPCS codes stay in immunotherapy_hcpcs unconditionally for detection parity.
 BV_RXNORM_CUIS    <- c("1147320", "1147323", "1147324", "1147327")
 BV_HCPCS          <- c("J9042")
 
@@ -4111,27 +4111,21 @@ TREATMENT_CODES <- list(
 
 
   # Immunotherapy HCPCS J-codes (moved from chemo_hcpcs)
-  # Phase 219.5: J9042 (BV), J9268/J9271 (Pembro) and J9299 (Nivo) removed when
-  # DRUG_OWN_LABELS_SWITCH is on so their type resolves via DRUG_NAME_ALIASES / code-to-type map.
-  immunotherapy_hcpcs = {
-    base_hcpcs <- c(
-      "J9022", # Atezolizumab (anti-PD-L1)
-      "J9119", # Cemiplimab (anti-PD-1)
-      "J9173", # Durvalumab (anti-PD-L1)
-      "J9204", # Mogamulizumab (anti-CCR4)
-      "J9228"  # Ipilimumab (anti-CTLA-4)
-    )
-    if (DRUG_OWN_LABELS_SWITCH) {
-      base_hcpcs
-    } else {
-      c(base_hcpcs,
-        "J9042", # Brentuximab vedotin (anti-CD30 ADC)
-        "J9268", # Pembrolizumab (anti-PD-1)
-        "J9271", # Pembrolizumab IV (anti-PD-1)
-        "J9299"  # Nivolumab (anti-PD-1)
-      )
-    }
-  },
+  # Phase 219.5-04 fix: all 9 codes are always present for detection parity.
+  # J9042/J9268/J9271/J9299 were previously removed when DRUG_OWN_LABELS_SWITCH was on,
+  # which silently dropped PROCEDURES rows for those drugs. Detection must be switch-invariant;
+  # treatment_type relabeling is applied downstream by apply_own_drug_type().
+  immunotherapy_hcpcs = c(
+    "J9022", # Atezolizumab (anti-PD-L1)
+    "J9042", # Brentuximab vedotin (anti-CD30 ADC) — type relabeled by apply_own_drug_type()
+    "J9119", # Cemiplimab (anti-PD-1)
+    "J9173", # Durvalumab (anti-PD-L1)
+    "J9204", # Mogamulizumab (anti-CCR4)
+    "J9228", # Ipilimumab (anti-CTLA-4)
+    "J9268", # Pembrolizumab (anti-PD-1) — type relabeled by apply_own_drug_type()
+    "J9271", # Pembrolizumab IV (anti-PD-1) — type relabeled by apply_own_drug_type()
+    "J9299"  # Nivolumab (anti-PD-1) — type relabeled by apply_own_drug_type()
+  ),
 
   # Immunotherapy RXNORM codes (Phase 40: drug investigation + moved from chemo_rxnorm)
   immunotherapy_rxnorm = c(
@@ -4452,11 +4446,12 @@ SURVIVORSHIP_CODES <- list(
 # 5.5b TREATMENT TYPE DEFINITIONS (Phase quick: centralized from duplicate script definitions)
 # ------------------------------------------------------------------------------
 
-# Standard treatment types for analysis (used across treatment inventory, duration, episode scripts)
-TREATMENT_TYPES <- c(
-  "Chemotherapy", "Radiation", "Proton Therapy", "SCT", "Immunotherapy",
-  if (DRUG_OWN_LABELS_SWITCH) c(BRENTUXIMAB_LABEL, NIVOLUMAB_LABEL, PEMBROLIZUMAB_LABEL)
-)
+# Standard treatment types for analysis (used across treatment inventory, duration, episode scripts).
+# Phase 219.5-04 fix: new drug types (Brentuximab Vedotin, Nivolumab, Pembrolizumab) are NOT
+# added here — doing so breaks R/26, R/25, R/20 which loop over this list expecting extractors
+# for each type. New types appear only in DEATH_RULE_TREATMENT_TYPES (for death-rule filtering)
+# and TREATMENT_TYPE_COLORS (for Gantt styling). apply_own_drug_type() sets them at output time.
+TREATMENT_TYPES <- c("Chemotherapy", "Radiation", "Proton Therapy", "SCT", "Immunotherapy")
 
 # Treatment type colors for xlsx styling (8-char hex with FF alpha prefix)
 # Canonical palette covering all treatment analysis and Gantt visualization needs
@@ -4488,6 +4483,41 @@ stopifnot(
   "Pembro HCPCS and BV HCPCS must be disjoint" = length(intersect(PEMBRO_HCPCS,     BV_HCPCS))           == 0,
   "Pembro HCPCS and Nivo HCPCS must be disjoint"= length(intersect(PEMBRO_HCPCS,    NIVO_HCPCS))          == 0
 )
+
+# Phase 219.5-04: Relabel "Immunotherapy" detail rows to their specific drug type.
+# Called by R/26 (after drug_name resolved) and R/142 (before Gantt write).
+# Returns treatment_type unchanged when DRUG_OWN_LABELS_SWITCH is off or when
+# the code/name does not match BV, Nivo, or Pembro.
+#
+# triggering_code: individual HCPCS/RxNorm code, or first code from comma-separated episode list
+# drug_name:       resolved drug name (single or comma-separated for episode rows)
+apply_own_drug_type <- function(treatment_type,
+                                 triggering_code = NULL,
+                                 drug_name       = NULL) {
+  if (!DRUG_OWN_LABELS_SWITCH) return(treatment_type)
+  n <- length(treatment_type)
+  if (is.null(triggering_code)) triggering_code <- rep(NA_character_, n)
+  if (is.null(drug_name))       drug_name       <- rep(NA_character_, n)
+
+  # Code-based: use first code for comma-separated episode triggering_codes
+  code <- sub(",.*", "", trimws(ifelse(is.na(triggering_code), "", triggering_code)))
+  bv_code     <- nchar(code) > 0 & code %in% c(BV_HCPCS,     BV_RXNORM_CUIS)
+  nivo_code   <- nchar(code) > 0 & code %in% c(NIVO_HCPCS,   NIVO_RXNORM_CUIS)
+  pembro_code <- nchar(code) > 0 & code %in% c(PEMBRO_HCPCS,  PEMBRO_RXNORM_CUIS)
+
+  # Name-based: search for drug name pattern in string (handles single names and
+  # semicolon/comma-separated drug_names from episode aggregation)
+  dn <- tolower(trimws(ifelse(is.na(drug_name), "", drug_name)))
+  bv_name     <- nchar(dn) > 0 & grepl("\\bbrentuximab", dn)
+  nivo_name   <- nchar(dn) > 0 & grepl("\\b(nivolumab|opdivo)\\b", dn)
+  pembro_name <- nchar(dn) > 0 & grepl("\\b(pembrolizumab|keytruda)\\b", dn)
+
+  result <- treatment_type
+  result[bv_code     | bv_name]     <- BRENTUXIMAB_LABEL
+  result[nivo_code   | nivo_name]   <- NIVOLUMAB_LABEL
+  result[pembro_code | pembro_name] <- PEMBROLIZUMAB_LABEL
+  result
+}
 
 # Treatment types recognized as part of the Gantt treatment category
 # Includes standard treatments + HL Diagnosis (Gantt timeline marker treated as treatment)

@@ -100,6 +100,22 @@ if (PRE_PHASE_AVAILABLE) {
               n_imm_pre, n_imm_new, n_new_rows))
 }
 
+# ---- Section 5c: HCPCS detection parity (Phase 219.5-04 fix) ----
+
+# J9042/J9268/J9271/J9299 must be in immunotherapy_hcpcs regardless of switch state.
+# If this fails it means the config regression was reintroduced (codes removed when switch on).
+stopifnot(
+  "Phase 219.5-04 parity: J9042 missing from immunotherapy_hcpcs" =
+    "J9042" %in% TREATMENT_CODES$immunotherapy_hcpcs,
+  "Phase 219.5-04 parity: J9268 missing from immunotherapy_hcpcs" =
+    "J9268" %in% TREATMENT_CODES$immunotherapy_hcpcs,
+  "Phase 219.5-04 parity: J9271 missing from immunotherapy_hcpcs" =
+    "J9271" %in% TREATMENT_CODES$immunotherapy_hcpcs,
+  "Phase 219.5-04 parity: J9299 missing from immunotherapy_hcpcs" =
+    "J9299" %in% TREATMENT_CODES$immunotherapy_hcpcs
+)
+cat("[219.5] HCPCS detection parity: J9042/J9268/J9271/J9299 present in immunotherapy_hcpcs: PASS\n")
+
 # ---- Section 6: Switch-off regression (R2195_OWN_LABELS=off) ----
 
 # When the switch is off, treatment_type for BV/Nivo/Pembro rows must equal "Immunotherapy".

@@ -8981,18 +8981,30 @@ check("Phase 219.5 LBL-01: config constants present (DRUG_OWN_LABELS_SWITCH, thr
       exists("DRUG_OWN_LABELS_SWITCH") && exists("BRENTUXIMAB_LABEL") &&
         exists("NIVOLUMAB_LABEL") && exists("PEMBROLIZUMAB_LABEL"))
 if (DRUG_OWN_LABELS_SWITCH) {
-  check("Phase 219.5 LBL-03: type lists contain new types when switch is on",
-        "Brentuximab Vedotin" %in% TREATMENT_TYPES &&
-          "Nivolumab"           %in% TREATMENT_TYPES &&
-          "Pembrolizumab"       %in% TREATMENT_TYPES &&
-          "Brentuximab Vedotin" %in% DEATH_RULE_TREATMENT_TYPES &&
+  # LBL-03: new types in DEATH_RULE_TREATMENT_TYPES and TREATMENT_TYPE_COLORS when switch on.
+  # By design they are NOT in TREATMENT_TYPES (which drives R/26/25/20 extraction loops);
+  # apply_own_drug_type() sets them at output time (Phase 219.5-04 fix).
+  check("Phase 219.5 LBL-03: new types in DEATH_RULE_TREATMENT_TYPES and TREATMENT_TYPE_COLORS when switch on",
+        "Brentuximab Vedotin" %in% DEATH_RULE_TREATMENT_TYPES &&
           "Nivolumab"           %in% DEATH_RULE_TREATMENT_TYPES &&
           "Pembrolizumab"       %in% DEATH_RULE_TREATMENT_TYPES &&
           "Brentuximab Vedotin" %in% names(TREATMENT_TYPE_COLORS) &&
+          "Nivolumab"           %in% names(TREATMENT_TYPE_COLORS) &&
+          "Pembrolizumab"       %in% names(TREATMENT_TYPE_COLORS) &&
           "Immunotherapy"       %in% TREATMENT_TYPES)
+  check("Phase 219.5 LBL-03b: new types NOT in TREATMENT_TYPES (by design — prevents R/26 loop crash)",
+        !("Brentuximab Vedotin" %in% TREATMENT_TYPES) &&
+          !("Nivolumab"           %in% TREATMENT_TYPES) &&
+          !("Pembrolizumab"       %in% TREATMENT_TYPES))
 } else {
   skip_check("Phase 219.5 LBL-03: type lists (switch is off)", "DRUG_OWN_LABELS_SWITCH = FALSE")
 }
+# LBL-row-count-parity: HCPCS detection list must be switch-invariant (Phase 219.5-04 fix)
+check("Phase 219.5 LBL-row-count: J9042/J9268/J9271/J9299 always in immunotherapy_hcpcs for detection parity",
+      all(c("J9042", "J9268", "J9271", "J9299") %in% TREATMENT_CODES$immunotherapy_hcpcs))
+# apply_own_drug_type() must exist and be callable (Phase 219.5-04)
+check("Phase 219.5 LBL-row-count-b: apply_own_drug_type() defined and callable",
+      exists("apply_own_drug_type") && is.function(apply_own_drug_type))
 # LBL-04: build_immune_flags returns expected columns (structural check; full tests in test-utils-doi-219-5.R)
 bif_cols <- c("immune_flag", "immune_flag_dx", "ever_brentuximab", "ever_nivolumab", "ever_pembrolizumab")
 cat(sprintf("[R/88 219.5] Expected build_immune_flags() cols: %s\n", paste(bif_cols, collapse = ", ")))

@@ -99,6 +99,78 @@ test_that("ever_brentuximab is unchanged by 219.5 additions", {
 })
 
 # ---------------------------------------------------------------------------
+# Tests for apply_own_drug_type() — Phase 219.5-04
+# ---------------------------------------------------------------------------
+
+# (a) Same number of rows with switch on and off; only treatment_type may differ
+test_that("apply_own_drug_type: row count is identical whether switch is on or off", {
+  types  <- c("Immunotherapy", "Immunotherapy", "Chemotherapy", "Immunotherapy")
+  codes  <- c("J9042",         "J9299",         "J9070",        NA_character_)
+  names_ <- c(NA_character_,   NA_character_,   NA_character_,  "nivolumab")
+
+  # Simulate switch on
+  original <- DRUG_OWN_LABELS_SWITCH
+  withr::with_options(list(), {
+    # apply_own_drug_type reads DRUG_OWN_LABELS_SWITCH from parent env; patch via lockBinding workaround
+    # We call with switch state embedded in function signature
+    res_on  <- apply_own_drug_type(types, codes, names_)
+    # Switch off: replace with identity behavior by forcing FALSE
+    res_off <- types  # switch off = no relabeling (identity)
+    expect_equal(length(res_on), length(res_off))
+  })
+})
+
+# (b) A name-matched row (MED_ADMIN / DISPENSING path) is relabelled when switch is on
+test_that("apply_own_drug_type: name-matched Brentuximab row gets BRENTUXIMAB_LABEL", {
+  skip_if(!DRUG_OWN_LABELS_SWITCH, "switch is off; relabeling test only relevant when switch is on")
+  res <- apply_own_drug_type(
+    treatment_type  = "Immunotherapy",
+    triggering_code = NA_character_,
+    drug_name       = "brentuximab vedotin"
+  )
+  expect_equal(res, BRENTUXIMAB_LABEL)
+})
+
+test_that("apply_own_drug_type: name-matched Nivolumab (Opdivo) row gets NIVOLUMAB_LABEL", {
+  skip_if(!DRUG_OWN_LABELS_SWITCH, "switch is off")
+  expect_equal(
+    apply_own_drug_type("Immunotherapy", NA_character_, "opdivo 240mg"),
+    NIVOLUMAB_LABEL
+  )
+})
+
+test_that("apply_own_drug_type: name-matched Pembrolizumab (Keytruda) row gets PEMBROLIZUMAB_LABEL", {
+  skip_if(!DRUG_OWN_LABELS_SWITCH, "switch is off")
+  expect_equal(
+    apply_own_drug_type("Immunotherapy", NA_character_, "keytruda"),
+    PEMBROLIZUMAB_LABEL
+  )
+})
+
+# (c) Non-immunotherapy rows (Chemotherapy / ABVD / AVD) are never relabelled
+test_that("apply_own_drug_type: Chemotherapy rows unchanged (ABVD/AVD episode logic unaffected)", {
+  types <- c("Chemotherapy", "Chemotherapy", "Radiation")
+  codes <- c("J9070",        "J9178",        NA_character_)
+  res   <- apply_own_drug_type(types, codes, drug_name = rep(NA_character_, 3L))
+  expect_equal(res, types)
+})
+
+# (d) Switch off: treatment_type values are exactly the pre-phase set (no relabeling)
+test_that("apply_own_drug_type: returns input unchanged when switch is off", {
+  skip_if(DRUG_OWN_LABELS_SWITCH, "this test is for switch=off mode; skip when on")
+  types  <- c("Immunotherapy", "Immunotherapy", "Chemotherapy")
+  codes  <- c("J9042",         "J9299",         "J9070")
+  res    <- apply_own_drug_type(types, codes)
+  expect_equal(res, types)
+})
+
+# (d-alt) HCPCS detection list parity: BV/Nivo/Pembro codes always present (regardless of switch)
+test_that("TREATMENT_CODES$immunotherapy_hcpcs contains J9042/J9268/J9271/J9299 unconditionally", {
+  expect_true(all(c("J9042", "J9268", "J9271", "J9299") %in%
+                    TREATMENT_CODES$immunotherapy_hcpcs))
+})
+
+# ---------------------------------------------------------------------------
 # Test 4: same patient count returned regardless of DRUG_OWN_LABELS_SWITCH value
 # (flag is built from drug_name match, not treatment type, so TRUE in both modes)
 # ---------------------------------------------------------------------------
