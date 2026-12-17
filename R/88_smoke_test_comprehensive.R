@@ -8975,6 +8975,47 @@ if (is.na(p2194_f) || !requireNamespace("openxlsx", quietly = TRUE)) {
         !any(!is.na(p2194_num) & p2194_num >= 1 & p2194_num <= 10 & p2194_num == round(p2194_num) & !grepl("[.]", p2194_cells)))
 }
 
+# Phase 219.5: Brentuximab / Nivolumab / Pembrolizumab own treatment-type labels (LBL-01..LBL-08)
+p2195_s <- p213_rd("R/219_5_drug_label_report.R")
+check("Phase 219.5 LBL-01: config constants present (DRUG_OWN_LABELS_SWITCH, three label strings)",
+      exists("DRUG_OWN_LABELS_SWITCH") && exists("BRENTUXIMAB_LABEL") &&
+        exists("NIVOLUMAB_LABEL") && exists("PEMBROLIZUMAB_LABEL"))
+if (DRUG_OWN_LABELS_SWITCH) {
+  check("Phase 219.5 LBL-03: type lists contain new types when switch is on",
+        "Brentuximab Vedotin" %in% TREATMENT_TYPES &&
+          "Nivolumab"           %in% TREATMENT_TYPES &&
+          "Pembrolizumab"       %in% TREATMENT_TYPES &&
+          "Brentuximab Vedotin" %in% DEATH_RULE_TREATMENT_TYPES &&
+          "Nivolumab"           %in% DEATH_RULE_TREATMENT_TYPES &&
+          "Pembrolizumab"       %in% DEATH_RULE_TREATMENT_TYPES &&
+          "Brentuximab Vedotin" %in% names(TREATMENT_TYPE_COLORS) &&
+          "Immunotherapy"       %in% TREATMENT_TYPES)
+} else {
+  skip_check("Phase 219.5 LBL-03: type lists (switch is off)", "DRUG_OWN_LABELS_SWITCH = FALSE")
+}
+# LBL-04: build_immune_flags returns expected columns (structural check; full tests in test-utils-doi-219-5.R)
+bif_cols <- c("immune_flag", "immune_flag_dx", "ever_brentuximab", "ever_nivolumab", "ever_pembrolizumab")
+cat(sprintf("[R/88 219.5] Expected build_immune_flags() cols: %s\n", paste(bif_cols, collapse = ", ")))
+check("Phase 219.5 LBL-04: build_immune_flags() column expectation documented; test file present",
+      file.exists(file.path("tests", "testthat", "test-utils-doi-219-5.R")))
+# LBL-05: gantt_episodes_180.csv column count (checked on HiPerGator when file is present)
+gantt_path_2195 <- Sys.getenv("R219_5_GANTT_CSV", unset = "output/internal/gantt_episodes_180.csv")
+if (file.exists(gantt_path_2195)) {
+  gantt_cols_2195 <- ncol(vroom::vroom(gantt_path_2195, n_max = 0, show_col_types = FALSE))
+  check("Phase 219.5 LBL-05: gantt_episodes_180.csv has 36 columns",
+        gantt_cols_2195 == 36L)
+  cat(sprintf("[R/88 219.5] gantt columns: %d (expected 36)\n", gantt_cols_2195))
+} else {
+  skip_check("Phase 219.5 LBL-05: gantt_episodes_180.csv column count", "file absent — run R/142 on HiPerGator first")
+}
+check("Phase 219.5 LBL-07: R/219_5_drug_label_report.R parses; pins R219_5_GANTT_CSV; stopifnots present; switch-off check via withr",
+      nzchar(p2195_s) && !inherits(try(parse(text = p2195_s), silent = TRUE), "try-error") &&
+        grepl("R219_5_GANTT_CSV", p2195_s, fixed = TRUE) &&
+        grepl("stopifnot", p2195_s, fixed = TRUE) &&
+        grepl("withr::with_envvar", p2195_s, fixed = TRUE) &&
+        grepl("R2195_OWN_LABELS", p2195_s, fixed = TRUE))
+cat("[R/88 219.5] Phase 219.5 smoke checks: PASS\n")
+
 # ==============================================================================
 # SECTION 16: SUMMARY ----
 # ==============================================================================

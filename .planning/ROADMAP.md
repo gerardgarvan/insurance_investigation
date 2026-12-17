@@ -1360,7 +1360,7 @@ Plans:
   3. BV+AVD / Nivo+AVD detection and `abvd_episode` / `avd_episode` / `ever_abvd` / `ever_avd` give identical values before and after
   4. `output/219_5_drug_label_report_<date>.xlsx` with old-vs-new type crosswalk and `ever_*` counts (HiPerGator: PENDING)
   5. R/88 block; AM insertion for the "Brentux and Nivolumab" domain
-**Plans**: 3 plans (not yet planned)
+**Plans**: 3 plans created (219.5-01, 219.5-02, 219.5-03; 2026-12-16 to 2026-12-17). Local parse checks and unit tests PASS. HiPerGator run PENDING: re-run R/142 (36-col gantt), R/219_5_drug_label_report.R, R/88.
 
 ### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
 **Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.
@@ -1395,7 +1395,7 @@ Plans:
 | 219.2 MTX/RTX Exclusion | 0/1 | Local done, pending HiPerGator | - |
 | 219.3 Death-date rule | 0/1 | Local done, pending HiPerGator | - |
 | 219.4 ADI 5-digit fallback | 0/1 | Local done, pending HiPerGator | - |
-| 219.5 Drug labels | 0/3 | Not planned | - |
+| 219.5 Drug labels | 0/3 | Plans 01-03 created; HiPerGator PENDING | - |
 | 219. Cohort Rules | 0/? | Not planned | - |
 | 220. Rerun Chain + AC Hand-off | 0/? | Not planned | - |
 | 221. AM Write-back | 0/? | Not planned | - |

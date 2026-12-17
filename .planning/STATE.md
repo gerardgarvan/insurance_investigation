@@ -59,6 +59,7 @@ Status: Phases 202, 203, 204 COMPLETE 2026-11-14 (204 caveat: plan 204-03 R/88 s
 Last activity: 2026-11-17
 
 Phase 219.5 Plan 02 COMPLETE 2026-12-17: classification map (BV/Nivo/Pembro CUIs/HCPCS reclassified, disjoint guard, immunotherapy_hcpcs conditional), ever_nivolumab/ever_pembrolizumab flags in build_immune_flags(), R/142 cols 35-36, R/206 SCHEMA_36, R/88 col-count guards 34->36, regression test 4/4 passing. Commits: 760fa12 (config), f235ea8 (flags+test+R142+R206+R88). HiPerGator pending: re-run R/142 -> R/206 -> R/88.
+Phase 219.5 Plan 03 LOCAL COMPLETE 2026-12-17 (PENDING HIPERGATOR): R/219_5_drug_label_report.R written (36-col check, crosswalk, ever_* counts, Immunotherapy accounting stopifnot, switch-off withr check). R/88 Phase 219.5 block added (LBL-01/03/04/05/07). SCRIPT_INDEX, ROADMAP, STATE updated. AM insert docs/analytic_manual/AM_insert_drug_labels_20261217.md written (LBL-08). Parse checks pass. HiPerGator steps in 219.5-03-SUMMARY.md: re-run R/142 (36 cols), set R219_5_PRE_PHASE_GANTT_CSV, run R/219_5_drug_label_report.R, run R/88. Task 4 (final commit of all Phase 219.5 files) pending user approval at Task 3 checkpoint.
 
 ## Prior Position (v3.13 final)
 
