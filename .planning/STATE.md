@@ -58,6 +58,8 @@ Plan: 3 of 3 (205-03 R/88 section not executed; ship decision pending team revie
 Status: Phases 202, 203, 204 COMPLETE 2026-11-14 (204 caveat: plan 204-03 R/88 section not executed)
 Last activity: 2026-11-17
 
+Phase 219.5 Plan 02 COMPLETE 2026-12-17: classification map (BV/Nivo/Pembro CUIs/HCPCS reclassified, disjoint guard, immunotherapy_hcpcs conditional), ever_nivolumab/ever_pembrolizumab flags in build_immune_flags(), R/142 cols 35-36, R/206 SCHEMA_36, R/88 col-count guards 34->36, regression test 4/4 passing. Commits: 760fa12 (config), f235ea8 (flags+test+R142+R206+R88). HiPerGator pending: re-run R/142 -> R/206 -> R/88.
+
 ## Prior Position (v3.13 final)
 
 Phase: 192 (draft-new-content) — COMPLETE 2026-10-28: all 3 plans done; AM-DRAFT.md with sourced sections for all MISMATCH/PARTIAL leads; verification 16/16 passed.
