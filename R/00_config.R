@@ -910,6 +910,24 @@ BRENTUXIMAB_LABEL   <- "Brentuximab Vedotin"   # unchanged from BRENTUXIMAB_DRUG
 NIVOLUMAB_LABEL     <- "Nivolumab"
 PEMBROLIZUMAB_LABEL <- "Pembrolizumab"
 
+# Phase 219.5 — per-drug code sets (RxNorm CUIs and HCPCS)
+# J9042 (Brentuximab) and J9299 (Nivolumab) are absent from the code-to-type map.
+# Their type currently resolves via DRUG_NAME_ALIASES -> "Brentuximab Vedotin" / "Nivolumab"
+# (which already match the new label strings) PLUS listing in immunotherapy_hcpcs.
+# When DRUG_OWN_LABELS_SWITCH is on, they are removed from immunotherapy_hcpcs so the
+# alias-resolved type is used directly (no duplicate Immunotherapy assignment).
+BV_RXNORM_CUIS    <- c("1147320", "1147323", "1147324", "1147327")
+BV_HCPCS          <- c("J9042")
+
+NIVO_RXNORM_CUIS  <- c("1597876",
+                        "1657190", "1657191", "1657192", "1657193",
+                        "1657194", "1657195", "1657196",
+                        "1991412", "1991413")
+NIVO_HCPCS        <- c("J9299")
+
+PEMBRO_RXNORM_CUIS <- c("1657749", "1657750", "1657751")
+PEMBRO_HCPCS       <- c("J9268", "J9271")
+
 # IMMUNE_DRUG_DEFS: Phase 199 full-history drug exposure (D-02b, 2026-11-12).
 # immune_flag / ever_brentuximab use drug exposure from the patient's ENTIRE record:
 # Gantt episode drug_names UNION a direct search of PROCEDURES, PRESCRIBING, MED_ADMIN
@@ -933,13 +951,24 @@ IMMUNE_DRUG_DEFS <- list(
     names  = c("methotrexate", "trexall", "otrexup", "rasuvo", "xatmep", "jylamvo", "rheumatrex")
   ),
   "Brentuximab Vedotin" = list(
-    hcpcs  = c("J9042"),
-    rxnorm = c("1147320", "1147323", "1147324", "1147327"),
+    hcpcs  = BV_HCPCS,
+    rxnorm = BV_RXNORM_CUIS,
     names  = c("brentuximab", "adcetris")
+  ),
+  "Nivolumab" = list(
+    hcpcs  = NIVO_HCPCS,
+    rxnorm = NIVO_RXNORM_CUIS,
+    names  = c("nivolumab", "opdivo")
+  ),
+  "Pembrolizumab" = list(
+    hcpcs  = PEMBRO_HCPCS,
+    rxnorm = PEMBRO_RXNORM_CUIS,
+    names  = c("pembrolizumab", "keytruda")
   )
 )
-stopifnot("IMMUNE_DRUG_DEFS names must match IMMUNE_FLAG_DRUGS + BRENTUXIMAB_DRUG" =
-            setequal(names(IMMUNE_DRUG_DEFS), c(IMMUNE_FLAG_DRUGS, BRENTUXIMAB_DRUG)))
+stopifnot("IMMUNE_DRUG_DEFS names must match IMMUNE_FLAG_DRUGS + BV + Nivo + Pembro" =
+            setequal(names(IMMUNE_DRUG_DEFS),
+                     c(IMMUNE_FLAG_DRUGS, BRENTUXIMAB_DRUG, "Nivolumab", "Pembrolizumab")))
 
 # Phase 219.2 (decisions D03, D14, D16; GG 2026-12-10/11): patients who received methotrexate or
 # rituximab WITHOUT a diagnosis listed for that drug are removed from the HL cohort (Analytic Manual
@@ -2314,23 +2343,18 @@ DRUG_GROUPINGS <- c(
   "J9173" = "Immunotherapy",   # Durvalumab (anti-PD-L1)
   "J9204" = "Immunotherapy",   # Mogamulizumab (anti-CCR4)
   "J9228" = "Immunotherapy",   # Ipilimumab (anti-CTLA-4)
-  "J9268" = "Immunotherapy",   # Pembrolizumab (anti-PD-1)
-  "J9271" = "Immunotherapy",   # Pembrolizumab IV (anti-PD-1)
-  "1147324" = "Immunotherapy", # Brentuximab Vedotin (anti-CD30 ADC)
-  "1147320" = "Immunotherapy", # Brentuximab Vedotin (anti-CD30 ADC)
-  "1147323" = "Immunotherapy", # Brentuximab Vedotin (anti-CD30 ADC)
-  "1147327" = "Immunotherapy", # Brentuximab Vedotin (anti-CD30 ADC)
-  "1597876" = "Immunotherapy", # Nivolumab (anti-PD-1)
-  "1657190" = "Immunotherapy", # Nivolumab (anti-PD-1)
-  "1657192" = "Immunotherapy", # Nivolumab (anti-PD-1)
-  "1657193" = "Immunotherapy", # Nivolumab (anti-PD-1)
-  "1657195" = "Immunotherapy", # Nivolumab (anti-PD-1)
-  "1657196" = "Immunotherapy", # Nivolumab (anti-PD-1)
-  "1991412" = "Immunotherapy", # Nivolumab (anti-PD-1)
-  "1991413" = "Immunotherapy", # Nivolumab (anti-PD-1)
-  "1657749" = "Immunotherapy", # Pembrolizumab (anti-PD-1)
-  "1657750" = "Immunotherapy", # Pembrolizumab (anti-PD-1)
-  "1657751" = "Immunotherapy", # Pembrolizumab (anti-PD-1)
+  # Pembrolizumab HCPCS — Phase 219.5: reclassified when DRUG_OWN_LABELS_SWITCH is on
+  setNames(rep(if (DRUG_OWN_LABELS_SWITCH) PEMBROLIZUMAB_LABEL else "Immunotherapy",
+               length(PEMBRO_HCPCS)), PEMBRO_HCPCS),
+  # Brentuximab Vedotin RxNorm — Phase 219.5
+  setNames(rep(if (DRUG_OWN_LABELS_SWITCH) BRENTUXIMAB_LABEL else "Immunotherapy",
+               length(BV_RXNORM_CUIS)), BV_RXNORM_CUIS),
+  # Nivolumab RxNorm — Phase 219.5
+  setNames(rep(if (DRUG_OWN_LABELS_SWITCH) NIVOLUMAB_LABEL else "Immunotherapy",
+               length(NIVO_RXNORM_CUIS)), NIVO_RXNORM_CUIS),
+  # Pembrolizumab RxNorm — Phase 219.5
+  setNames(rep(if (DRUG_OWN_LABELS_SWITCH) PEMBROLIZUMAB_LABEL else "Immunotherapy",
+               length(PEMBRO_RXNORM_CUIS)), PEMBRO_RXNORM_CUIS),
   # Original Immunotherapy codes
   "1090823" = "Immunotherapy",
   "XW033E5" = "Immunotherapy",
@@ -4087,17 +4111,27 @@ TREATMENT_CODES <- list(
 
 
   # Immunotherapy HCPCS J-codes (moved from chemo_hcpcs)
-  immunotherapy_hcpcs = c(
-    "J9022", # Atezolizumab (anti-PD-L1)
-    "J9042", # Brentuximab vedotin (anti-CD30 ADC)
-    "J9119", # Cemiplimab (anti-PD-1)
-    "J9173", # Durvalumab (anti-PD-L1)
-    "J9204", # Mogamulizumab (anti-CCR4)
-    "J9228", # Ipilimumab (anti-CTLA-4)
-    "J9268", # Pembrolizumab (anti-PD-1)
-    "J9271", # Pembrolizumab IV (anti-PD-1)
-    "J9299"  # Nivolumab (anti-PD-1)
-  ),
+  # Phase 219.5: J9042 (BV), J9268/J9271 (Pembro) and J9299 (Nivo) removed when
+  # DRUG_OWN_LABELS_SWITCH is on so their type resolves via DRUG_NAME_ALIASES / code-to-type map.
+  immunotherapy_hcpcs = {
+    base_hcpcs <- c(
+      "J9022", # Atezolizumab (anti-PD-L1)
+      "J9119", # Cemiplimab (anti-PD-1)
+      "J9173", # Durvalumab (anti-PD-L1)
+      "J9204", # Mogamulizumab (anti-CCR4)
+      "J9228"  # Ipilimumab (anti-CTLA-4)
+    )
+    if (DRUG_OWN_LABELS_SWITCH) {
+      base_hcpcs
+    } else {
+      c(base_hcpcs,
+        "J9042", # Brentuximab vedotin (anti-CD30 ADC)
+        "J9268", # Pembrolizumab (anti-PD-1)
+        "J9271", # Pembrolizumab IV (anti-PD-1)
+        "J9299"  # Nivolumab (anti-PD-1)
+      )
+    }
+  },
 
   # Immunotherapy RXNORM codes (Phase 40: drug investigation + moved from chemo_rxnorm)
   immunotherapy_rxnorm = c(
@@ -4445,8 +4479,15 @@ TREATMENT_TYPE_COLORS <- c(
   )
 )
 
-# DRUG_OWN_LABELS disjoint-code guard — populated in Phase 219.5-02 after code sets defined
-# stopifnot(length(intersect(BV_RXNORM_CUIS, NIVO_RXNORM_CUIS)) == 0, ...)
+# Disjoint-code guard: code sets must not overlap (checked at source() time). Phase 219.5-02.
+stopifnot(
+  "BV and Nivo RxNorm sets must be disjoint"    = length(intersect(BV_RXNORM_CUIS,   NIVO_RXNORM_CUIS))   == 0,
+  "BV and Pembro RxNorm sets must be disjoint"  = length(intersect(BV_RXNORM_CUIS,   PEMBRO_RXNORM_CUIS)) == 0,
+  "Nivo and Pembro RxNorm sets must be disjoint"= length(intersect(NIVO_RXNORM_CUIS, PEMBRO_RXNORM_CUIS)) == 0,
+  "BV HCPCS and Nivo HCPCS must be disjoint"   = length(intersect(BV_HCPCS,         NIVO_HCPCS))         == 0,
+  "Pembro HCPCS and BV HCPCS must be disjoint" = length(intersect(PEMBRO_HCPCS,     BV_HCPCS))           == 0,
+  "Pembro HCPCS and Nivo HCPCS must be disjoint"= length(intersect(PEMBRO_HCPCS,    NIVO_HCPCS))          == 0
+)
 
 # Treatment types recognized as part of the Gantt treatment category
 # Includes standard treatments + HL Diagnosis (Gantt timeline marker treated as treatment)
