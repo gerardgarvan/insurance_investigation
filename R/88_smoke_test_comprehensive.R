@@ -9067,9 +9067,9 @@ check("Phase 219.6: sizing script and helper parse",
       nzchar(p2196_s) && nzchar(p2196_u) &&
         !inherits(try(parse(text = p2196_s), silent = TRUE), "try-error") &&
         !inherits(try(parse(text = p2196_u), silent = TRUE), "try-error"))
-check("Phase 219.6: read-only (one CSV write, under output/internal; no RDS or database write; read-only connection; open and close paired)",
+check("Phase 219.6: read-only (two CSV writes: output/internal list and the phase-folder candidate_codes.csv; no RDS or database write; read-only connection; open and close paired)",
       nzchar(p2196_s) &&
-        length(gregexpr("write_csv(", p2196_s, fixed = TRUE)[[1]]) == 1L &&
+        length(gregexpr("write_csv(", p2196_s, fixed = TRUE)[[1]]) == 2L &&   # internal list + candidate_codes.csv (219.6-02)
         grepl("\"output\", \"internal\"", p2196_s, fixed = TRUE) &&
         !grepl("saveRDS|write[.]csv|write_rds|fwrite|dbWriteTable|dbExecute|dbRemoveTable", p2196_s) &&
         !grepl("read_only *= *FALSE", p2196_s) &&
@@ -9103,6 +9103,84 @@ if (!nzchar(p2196_i) || !file.exists(p2196_i)) {
         grepl("output[/\\\\]internal", normalizePath(p2196_i, mustWork = FALSE)) && !anyDuplicated(p2196_il$ID))
 }
 cat("[R/88 219.6] Phase 219.6 smoke checks done\n")
+
+# Phase 219.6 stage 2: administered drugs identified by name first (MED_ADMIN), behind MEDADMIN_NAME_MATCH_SWITCH.
+p2196_cfg <- p213_rd("R/00_config.R")
+p2196_t   <- p213_rd("R/utils/utils_treatment.R")
+p2196_26  <- p213_rd("R/26_treatment_episodes.R")
+p2196_r   <- p213_rd("R/219_6_name_match_report.R")
+p2196_h   <- p213_rd("R/tools/run_2196_hpg.R")
+p2196_h5  <- p213_rd("R/tools/run_2195_hpg.R")
+check("Phase 219.6-02: switch constant in config, env R2196_NAME_MATCH, default on",
+      nzchar(p2196_cfg) && grepl("MEDADMIN_NAME_MATCH_SWITCH <- !identical(Sys.getenv(\"R2196_NAME_MATCH\"), \"off\")", p2196_cfg, fixed = TRUE) &&
+        exists("MEDADMIN_NAME_MATCH_SWITCH") &&
+        identical(MEDADMIN_NAME_MATCH_SWITCH, !identical(Sys.getenv("R2196_NAME_MATCH"), "off")))
+check("Phase 219.6-02: R/26 passes name_first_types only when the switch is on (both extractors); 5B tier and own-label reading gated",
+      nzchar(p2196_26) &&
+        grepl("name_first_types = if (MEDADMIN_NAME_MATCH_SWITCH) \"Chemotherapy\" else NULL", p2196_26, fixed = TRUE) &&
+        grepl("if \\(MEDADMIN_NAME_MATCH_SWITCH\\) \\{\\s+get_chemo_hits\\(\"MED_ADMIN\", immuno_ma_codes", p2196_26) &&
+        grepl("name_code_drug = if (MEDADMIN_NAME_MATCH_SWITCH)", p2196_26, fixed = TRUE) &&
+        grepl("if \\(MEDADMIN_NAME_MATCH_SWITCH\\) \\{\\s+from_code", p2196_cfg))
+check("Phase 219.6-02: PRESCRIBING and DISPENSING branches of get_chemo_hits do not mention name_first_types",
+      nzchar(p2196_t) && {
+        b <- sub("(?s).*?if \\(table_name == \"PRESCRIBING\"\\)", "", p2196_t, perl = TRUE)
+        b <- sub("(?s)\\} else if \\(table_name == \"MED_ADMIN\"\\).*", "", b, perl = TRUE)
+        !grepl("name_first_types|medadmin_name_first_hits", b)
+      })
+# switch-off equality on a fixture table: with the switch off, name_first_types changes nothing; with it on, rows are added
+p2196_fix <- local({
+  ok <- tryCatch({
+    env <- environment(safe_table); old_st <- safe_table; old_sw <- MEDADMIN_NAME_MATCH_SWITCH
+    tb <- tibble::tibble(ID = c("a", "b"), MEDADMIN_START_DATE = as.Date(c("2020-01-01", "2020-01-02")),
+                         MEDADMIN_TYPE = c("RX", "UN"), MEDADMIN_CODE = c("313002", NA),
+                         RAW_MEDADMIN_MED_NAME = c("doxorubicin 50 mg vial", "methotrexate"), MEDADMIN_DOSE_ADMIN = c("1", "2"))
+    assign("safe_table", function(name) if (name == "MED_ADMIN") tb else NULL, envir = env)
+    on.exit({ assign("safe_table", old_st, envir = env); assign("MEDADMIN_NAME_MATCH_SWITCH", old_sw, envir = globalenv()) }, add = TRUE)
+    call <- function(ft) get_chemo_hits("MED_ADMIN", TREATMENT_CODES$chemo_rxnorm, NULL, return_raw_name = TRUE,
+                                        return_source = TRUE, return_name_capture = TRUE, name_first_types = ft)
+    assign("MEDADMIN_NAME_MATCH_SWITCH", FALSE, envir = globalenv())
+    off_eq <- identical(call(NULL), call("Chemotherapy"))
+    assign("MEDADMIN_NAME_MATCH_SWITCH", TRUE, envir = globalenv())
+    on_rows <- call("Chemotherapy")
+    off_eq && any(on_rows$source %in% "MED_ADMIN_NAME_FIRST") && any(on_rows$source %in% "MED_ADMIN_NAME")
+  }, error = function(e) { message("  [219.6 fixture] ", conditionMessage(e)); FALSE })
+  ok
+})
+check("Phase 219.6-02: switch-off equality and switch-on name-first rows on a fixture table", isTRUE(p2196_fix))
+check("Phase 219.6-02: name-first helpers defined and the matcher is the sizing script's (ua_name_vocab / ua_resolve_all_names)",
+      exists("medadmin_name_first_hits") && exists("drop_name_rows_on_file") && exists("ua_resolve_all_names") &&
+        grepl("ua_resolve_all_names(rows$raw_name, vocab, type_map)", p2196_t, fixed = TRUE) &&
+        grepl("ua_name_vocab(type_map)", p2196_t, fixed = TRUE))
+check("Phase 219.6-02: report parses, read-only (one CSV write under output/internal; no RDS or database write; read-only; open/close paired), KEY first, pins",
+      nzchar(p2196_r) && !inherits(try(parse(text = p2196_r), silent = TRUE), "try-error") &&
+        length(gregexpr("write_csv(", p2196_r, fixed = TRUE)[[1]]) == 1L &&
+        grepl("\"output\", \"internal\"", p2196_r, fixed = TRUE) &&
+        !grepl("saveRDS|write[.]csv|write_rds|fwrite|dbWriteTable|dbExecute|dbRemoveTable", p2196_r) &&
+        !grepl("read_only *= *FALSE", p2196_r) &&
+        length(gregexpr("open_pcornet_con(", p2196_r, fixed = TRUE)[[1]]) == 1L &&
+        length(gregexpr("close_pcornet_con(", p2196_r, fixed = TRUE)[[1]]) == 1L &&
+        grepl("sheets <- list(KEY = key,", p2196_r, fixed = TRUE) &&
+        all(vapply(c("R2196_PRE_GANTT_CSV", "R2196_PRE_DETAIL_CSV", "R2196_PRE_STAGE2_RDS"), function(x) grepl(x, p2196_r, fixed = TRUE), logical(1))))
+check("Phase 219.6-02: report carries the stopping checks (missing rows, lost type, added rows are NAME:, own-label invariants, one own-label drug per episode)",
+      nzchar(p2196_r) && all(vapply(c("no pre-fix detail row is missing afterwards", "no patient loses a treatment type",
+                                      "every added detail row is a MED_ADMIN name-identified row", "own-label invariant",
+                                      "no episode names more than one of the three own-label drugs", "REPORT COMPLETE"),
+                                    function(x) grepl(x, p2196_r, fixed = TRUE), logical(1))))
+check("Phase 219.6-02: workbook writers check that every sheet has at least one row (sizing and report), by position not by name",
+      nzchar(p2196_s) && grepl("rows_written", p2196_s, fixed = TRUE) && grepl("seq_along(blocks)", p2196_s, fixed = TRUE) &&
+        !grepl("setNames(list(x), \"\")", p2196_s, fixed = TRUE) &&
+        grepl("rows_written", p2196_r, fixed = TRUE) && grepl("seq_along(blocks)", p2196_r, fixed = TRUE))
+check("Phase 219.6-02: sizing script writes candidate_codes.csv into the phase folder (a second CSV write, under .planning)",
+      nzchar(p2196_s) && grepl("candidate_codes.csv", p2196_s, fixed = TRUE) && grepl("likely diluent", p2196_s, fixed = TRUE))
+check("Phase 219.6-02: runner parses, selectable steps, 180-day pass as the 219.5 runner, R/88 is the last step in both runners",
+      nzchar(p2196_h) && !inherits(try(parse(text = p2196_h), silent = TRUE), "try-error") &&
+        grepl("R2196_START_AT", p2196_h, fixed = TRUE) && grepl("p143_episodes_rds", p2196_h, fixed = TRUE) &&
+        regexpr("run_script(\"R/88_smoke_test_comprehensive.R\"", p2196_h, fixed = TRUE) >
+          regexpr("run_script(\"R/205_lot_output.R\"", p2196_h, fixed = TRUE) &&
+        regexpr("run_script(\"R/88_smoke_test_comprehensive.R\"", p2196_h5, fixed = TRUE) >
+          regexpr("run_script(\"R/205_lot_output.R\"", p2196_h5, fixed = TRUE))
+cat("[R/88 219.6-02] Phase 219.6 stage 2 smoke checks done\n")
+
 
 # ==============================================================================
 # SECTION 16: SUMMARY ----

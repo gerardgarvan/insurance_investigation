@@ -161,3 +161,39 @@ ua_patient_effect <- function(new_dd, cur, all_ids) {
   out$last_later_days    <- ifelse(treated & out$new_last  > out$cur_last,  as.integer(out$new_last  - out$cur_last),  NA_integer_)
   out
 }
+
+#' Resolve raw medication-name strings to EVERY treatment drug they name (Phase 219.6 stage 2, rule 6).
+#' Same two steps and same vocabulary as ua_resolve_names(): the pipeline's exact canonicalize_drug_name(), then the
+#' contained-term match over `vocab`. The difference is that all matching terms are kept, not only the longest.
+#' A term that lies wholly inside a longer matched term is dropped, so "doxorubicin liposomal" does not also name
+#' "doxorubicin" through the shorter term. For a name that resolves to one drug the result equals ua_resolve_names().
+#' @return data.frame(raw, canonical): one row per (distinct raw string, drug); strings naming no drug are absent
+ua_resolve_all_names <- function(raw, vocab, type_map) {
+  u <- unique(as.character(raw[!is.na(raw)]))
+  empty <- data.frame(raw = character(0), canonical = character(0), stringsAsFactors = FALSE)
+  if (!length(u)) return(empty)
+  low <- tolower(trimws(u))
+  exact <- canonicalize_drug_name(low)
+  hit_exact <- !is.na(exact) & exact != low & exact %in% type_map$canonical
+  esc <- function(s) gsub("([.|()^{}+$*?]|\\[|\\]|\\\\)", "\\\\\\1", s)
+  out <- list()
+  for (i in which(hit_exact)) out[[length(out) + 1L]] <- data.frame(raw = u[i], canonical = exact[i], stringsAsFactors = FALSE)
+  todo <- which(!hit_exact)
+  if (length(todo) && nrow(vocab)) {
+    m <- vapply(seq_len(nrow(vocab)), function(k)
+      grepl(paste0("(^|[^a-z0-9])", esc(vocab$term[k])), low[todo]), logical(length(todo)))
+    if (!is.matrix(m)) m <- matrix(m, nrow = length(todo))
+    for (j in seq_along(todo)) {
+      k <- which(m[j, ])
+      if (!length(k)) next
+      terms <- vocab$term[k]
+      keep <- vapply(seq_along(terms), function(a)
+        !any(vapply(seq_along(terms), function(b) b != a && nchar(terms[b]) > nchar(terms[a]) &&
+                      grepl(terms[a], terms[b], fixed = TRUE), logical(1))), logical(1))
+      out[[length(out) + 1L]] <- data.frame(raw = u[todo[j]], canonical = unique(vocab$canonical[k[keep]]),
+                                            stringsAsFactors = FALSE)
+    }
+  }
+  if (!length(out)) return(empty)
+  do.call(rbind, out)
+}

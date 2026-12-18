@@ -10,8 +10,8 @@
 #   1. keeps the pre-phase Gantt and stage2 files in output/internal (never overwrites a backup)
 #   2. reruns R/26, R/28, the R/28 180-day pass, R/53, R/29, R/142, R/206 (direct mode)
 #   3. runs the Phase 219.5 report with its pins
-#   4. runs R/88
-#   5. reruns the consumers R/203, R/219_3, R/202, R/205
+#   4. reruns the consumers R/203, R/219_3, R/202, R/205
+#   5. runs R/88 LAST (it ends the R session)
 # Steps 1 to 3 stop at the first error. Steps 4 and 5 report an error and carry on.
 #
 # This is a TEST of the label work. The Gantt it writes mixes branch changes (new labels,
@@ -82,8 +82,8 @@ if (n_pre != 34L)
        "Restore the delivered gantt_episodes_180.csv as ", pre_gantt, " before running.", call. = FALSE)
 
 # ---- 2. rerun the treatment and Gantt steps --------------------------------------
-# R2195_START_AT lets a failed run resume: 26 (default), 28, 180, 53, 29, 142, 206, report, 88
-ORDER <- c("26", "28", "180", "53", "29", "142", "206", "report", "88")
+# R2195_START_AT lets a failed run resume: 26 (default), 28, 180, 53, 29, 142, 206, report (R/88 and the consumers always run after it)
+ORDER <- c("26", "28", "180", "53", "29", "142", "206", "report")
 START_AT <- Sys.getenv("R2195_START_AT", "26")
 if (!START_AT %in% ORDER) stop("[run_2195] R2195_START_AT must be one of: ", paste(ORDER, collapse = ", "), call. = FALSE)
 todo <- function(step) match(step, ORDER) >= match(START_AT, ORDER)
@@ -125,16 +125,16 @@ Sys.setenv(R219_5_PRE_PHASE_GANTT_CSV  = pre_gantt,
            R219_5_STAGE2_POST_RDS      = file.path(CONFIG$cache$outputs_dir, "treatment_episodes_stage2.rds"))
 if (todo("report")) run_script("R/219_5_drug_label_report.R")
 
-# ---- 4. smoke test (reports failures, does not stop this script) -------------------
-ok88 <- run_script("R/88_smoke_test_comprehensive.R", must = FALSE)
-
-# ---- 5. consumers -------------------------------------------------------------------
+# ---- 4. consumers (R/88 ends the R session, so it runs LAST; in the first version it ran before these and they never ran) ----
 res <- c(R203 = run_script("R/203_no_treatment_characterization.R", must = FALSE),
          R219_3 = run_script("R/219_3_death_rule_report.R", must = FALSE),
          R202 = run_script("R/202_tr_sensitivity.R", must = FALSE),
          R205 = run_script("R/205_lot_output.R", must = FALSE))
 
 say("FINISHED in ", sprintf("%.1f min", as.numeric(difftime(Sys.time(), t_start, units = "mins"))))
-say("R/88: ", if (ok88) "no failures" else "reported failures (compare with the known baseline)")
 say("consumers: ", paste(names(res), ifelse(res, "ok", "FAILED"), collapse = "; "))
 say("pre-phase files kept: ", pre_gantt, " | ", pre_detail, " | ", pre_stage2)
+
+# ---- 5. smoke test, last: R/88 ends the R session when it finishes (compare its failures with the known baseline) ----
+say("R/88 runs now; the session ends when it finishes")
+run_script("R/88_smoke_test_comprehensive.R", must = FALSE)

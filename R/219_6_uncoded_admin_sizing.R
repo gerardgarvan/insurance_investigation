@@ -366,6 +366,25 @@ ign <- suppressWarnings(system2("git", c("-C", shQuote(here::here()), "check-ign
 internal_ignored <- identical(as.integer(ign), 0L)
 message(glue("[219.6] internal list written: output/internal/{basename(int_csv)} ({nrow(internal)} rows); git-ignored: {internal_ignored}"))
 
+# ---- candidate_codes.csv (phase folder): codes on uncoded rows that are not in the lists, for GG's review ------------
+# Not patient data (code values and counts only). Rows and patients 1-10 shown "<11". Nothing is added to any list here.
+# likely diluent = the code appears with three or more different drugs (for example RxNorm 313002, sodium chloride).
+cand_src <- unc |> filter(status %in% UA_STATUS_LEVELS[3:4]) |> mutate(code = trimws(MEDADMIN_CODE)) |> filter(nzchar(code))
+cand_n_drugs <- cand_src |> group_by(code) |> summarise(n_drugs_for_code = n_distinct(canonical), .groups = "drop")
+cand <- cand_src |>
+  group_by(code, `code type` = type_label, drug = canonical) |>
+  summarise(rows = dplyr::n(), patients = npat(ID), .groups = "drop") |>
+  left_join(cand_n_drugs, by = "code") |>
+  mutate(`likely diluent` = ifelse(n_drugs_for_code >= 3L, "yes", "")) |>
+  arrange(desc(n_drugs_for_code >= 3L), code, desc(rows))
+cand_out <- cand |> mutate(rows = supp_cell(rows), patients = supp_cell(patients)) |>
+  select(code, `code type`, drug, rows, patients, `likely diluent`, `drugs seen with this code` = n_drugs_for_code)
+cand_csv <- here::here(".planning", "phases", "219.6-uncoded-admin", "candidate_codes.csv")
+dir.create(dirname(cand_csv), recursive = TRUE, showWarnings = FALSE)
+readr::write_csv(cand_out, cand_csv)
+message(glue("[219.6] candidate codes written: .planning/phases/219.6-uncoded-admin/candidate_codes.csv ",
+             "({nrow(cand_out)} code x drug rows; {sum(cand_out$`likely diluent` == 'yes')} flagged likely diluent)"))
+
 # ---- QC -------------------------------------------------------------------------------------------------------------------
 qc <- list()
 # observed / expected counts print through supp_cell; partition checks print no count (a total beside suppressed sheet cells could reveal them)
@@ -438,26 +457,38 @@ hdr  <- openxlsx::createStyle(fontName = "Arial", fontSize = 10, fontColour = "#
 acc  <- openxlsx::createStyle(fontName = "Arial", fontSize = 10, fontColour = "#FFFFFF", fgFill = "#FA4616", textDecoration = "bold")
 ttl  <- openxlsx::createStyle(fontName = "Arial", fontSize = 10, textDecoration = "bold")
 body <- openxlsx::createStyle(fontName = "Arial", fontSize = 10, wrapText = TRUE, valign = "top")
+rows_written <- integer(0)     # per sheet: data rows written (checked below; a sheet with none is a writer bug)
 write_sheet <- function(nm, x) {
   openxlsx::addWorksheet(wb, nm)
-  blocks <- if (is.data.frame(x)) setNames(list(x), "") else x
-  r <- 1L; wmax <- 1L
-  for (b in names(blocks)) {
-    df <- as.data.frame(blocks[[b]])
-    if (nzchar(b)) { openxlsx::writeData(wb, nm, b, startRow = r); openxlsx::addStyle(wb, nm, ttl, rows = r, cols = 1); r <- r + 1L }
+  # 219.6-02 fix: a plain data frame used to be wrapped in a list with an empty block name and then looked up by that
+  # empty name, which returns NULL, so KEY, B, C, D, E, G and QC were written empty. Blocks are now taken by position.
+  blocks <- if (is.data.frame(x)) list(x) else x
+  bnames <- names(blocks); if (is.null(bnames)) bnames <- rep("", length(blocks))
+  r <- 1L; wmax <- 1L; n_rows <- 0L
+  for (i in seq_along(blocks)) {
+    b <- bnames[i]
+    df <- as.data.frame(blocks[[i]])
+    if (!is.na(b) && nzchar(b)) { openxlsx::writeData(wb, nm, b, startRow = r); openxlsx::addStyle(wb, nm, ttl, rows = r, cols = 1); r <- r + 1L }
     openxlsx::writeData(wb, nm, df, startRow = r)
     openxlsx::addStyle(wb, nm, if (nm == "KEY") acc else hdr, rows = r, cols = seq_len(ncol(df)), gridExpand = TRUE)
     if (nrow(df)) openxlsx::addStyle(wb, nm, body, rows = (r + 1L):(r + nrow(df)), cols = seq_len(ncol(df)), gridExpand = TRUE)
-    r <- r + nrow(df) + 3L; wmax <- max(wmax, ncol(df))
+    r <- r + nrow(df) + 3L; wmax <- max(wmax, ncol(df)); n_rows <- n_rows + nrow(df)
   }
   openxlsx::setColWidths(wb, nm, cols = seq_len(wmax), widths = c(70, rep(24, max(0, wmax - 1L)))[seq_len(wmax)])
+  rows_written[[nm]] <<- n_rows
 }
 sheets <- list(KEY = key, A_rows_by_partner = sheet_A, B_by_treatment_type = sheet_B, C_by_drug = sheet_C,
                D_patient_effect = sheet_D, E_three_drugs = sheet_E, F_dose_field = sheet_F, G_other_tables = sheet_G, QC = qc_df)
-for (s in names(sheets)) write_sheet(s, sheets[[s]])
+for (sn in names(sheets)) write_sheet(sn, sheets[[sn]])
+empty_sheets <- names(rows_written)[rows_written < 1L]
+stopifnot("[R219.6] sheet(s) with no data rows before saving (writer bug): " = !length(empty_sheets))
 dir.create(here::here("output"), showWarnings = FALSE)
 out_xlsx <- here::here("output", glue("219_6_uncoded_admin_{RUN_DATE}.xlsx"))
 openxlsx::saveWorkbook(wb, out_xlsx, overwrite = TRUE)
+# read the saved file back: every sheet it lists must hold at least one row before it is reported as written
+back <- vapply(names(sheets), function(sn) nrow(openxlsx::read.xlsx(out_xlsx, sheet = sn, colNames = FALSE, skipEmptyRows = FALSE)), integer(1))
+if (any(back < 1L)) stop("[R219.6] saved workbook has empty sheet(s): ", paste(names(back)[back < 1L], collapse = ", "))
+if (!identical(names(sheets)[1], "KEY") || !identical(openxlsx::getSheetNames(out_xlsx)[1], "KEY")) stop("[R219.6] KEY is not the leftmost sheet")
 message(glue("[219.6] workbook written: output/{basename(out_xlsx)} (sheets: {paste(names(sheets), collapse = ', ')})"))
 
 # ---- console headline lines (suppressed) ---------------------------------------------------------------------------------

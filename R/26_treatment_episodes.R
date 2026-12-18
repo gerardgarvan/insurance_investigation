@@ -250,11 +250,20 @@ extract_chemo_dates_with_codes <- function() {
   # Phase 124 Task 3: return_raw_name = TRUE so ma_dates carries RAW_MEDADMIN_MED_NAME for fallback tier
   # Phase 204 (MCAP-01): return_name_capture = TRUE adds name-based tier from RAW_MEDADMIN_MED_NAME.
   # return_source = TRUE so source_hints captures "MED_ADMIN_NAME" alongside "MED_ADMIN (RX)".
+  # Phase 219.6 stage 2: with MEDADMIN_NAME_MATCH_SWITCH on, administrations are also identified by medication name
+  # first (name_first_types); with it off the call is exactly as before.
   ma_dates <- get_chemo_hits("MED_ADMIN", TREATMENT_CODES$chemo_rxnorm, ndc_crosswalk,
                              return_raw_name = TRUE,
                              return_source   = TRUE,
-                             return_name_capture = TRUE)
+                             return_name_capture = TRUE,
+                             name_first_types = if (MEDADMIN_NAME_MATCH_SWITCH) "Chemotherapy" else NULL)
   if (!is.null(ma_dates)) {
+    nf_cnt <- attr(ma_dates, "name_first_counts")
+    if (MEDADMIN_NAME_MATCH_SWITCH) {
+      ma_dates <- drop_name_rows_on_file(ma_dates, list(px_dates, rx_dates, drg_dates, disp_dates))
+      message(glue("[R/26 219.6] Chemotherapy name-first rows dropped (same patient, drug, date already on file from another source): ",
+                   "{supp_cell(as.numeric(attr(ma_dates, 'name_first_dropped_other_sources') %||% 0L))}"))
+    }
     ma_dates <- ma_dates %>% mutate(ENCOUNTERID = NA_character_)
   }
   # Phase 204 fix: ma_dates is local to this function. Propagate it to script scope
@@ -512,9 +521,20 @@ extract_immunotherapy_dates_with_codes <- function() {
   # 5. MED_ADMIN: MEDADMIN_CODE + MEDADMIN_TYPE (mirrors extract_chemo_dates_with_codes section 6)
   #    Phase 200 fix 2026-11-12: MED_ADMIN has no RXNORM_CUI column in this extract;
   #    previous guard always evaluated FALSE.  Use get_chemo_hits() RX/ND path instead.
-  ma_dates <- get_chemo_hits("MED_ADMIN", immuno_ma_codes,
-                             immuno_ndc_crosswalk)
+  # Phase 219.6 stage 2: name first for the immunotherapy drugs (incl. the three own-label drugs); off = as before.
+  ma_dates <- if (MEDADMIN_NAME_MATCH_SWITCH) {
+    get_chemo_hits("MED_ADMIN", immuno_ma_codes, immuno_ndc_crosswalk,
+                   return_raw_name = TRUE, return_source = TRUE,
+                   name_first_types = c("Immunotherapy", OWN_DRUG_LABELS))
+  } else {
+    get_chemo_hits("MED_ADMIN", immuno_ma_codes, immuno_ndc_crosswalk)
+  }
   if (!is.null(ma_dates)) {
+    if (MEDADMIN_NAME_MATCH_SWITCH) {
+      ma_dates <- drop_name_rows_on_file(ma_dates, list(px_dates, rx_dates, drg_dates, disp_dates))
+      message(glue("[R/26 219.6] Immunotherapy name-first rows dropped (already on file from another source): ",
+                   "{supp_cell(as.numeric(attr(ma_dates, 'name_first_dropped_other_sources') %||% 0L))}"))
+    }
     ma_dates <- ma_dates %>% mutate(ENCOUNTERID = NA_character_)
     message(glue("  Immunotherapy MED_ADMIN: {nrow(ma_dates)} rows, ",
                  "{n_distinct(ma_dates$ID)} patients"))
@@ -924,9 +944,12 @@ if (file.exists(DRUG_LOOKUP_RDS)) {
 all_detail <- all_detail %>%
   mutate(
     rxnorm_drug_name_canonical = canonicalize_drug_name(rxnorm_drug_name),
-    drug_name = dplyr::coalesce(ref_drug_name, raw_med_name_canonical, rxnorm_drug_name_canonical)
+    # Phase 219.6: a name-identified code "NAME:<drug>" names its drug directly (the raw-name lookup keeps one raw
+    # string per code and cannot hold a strength or dose form). Skipped with the switch off.
+    name_code_drug = if (MEDADMIN_NAME_MATCH_SWITCH) ifelse(startsWith(triggering_code, "NAME:"), substring(triggering_code, 6L), NA_character_) else NA_character_,
+    drug_name = dplyr::coalesce(ref_drug_name, name_code_drug, raw_med_name_canonical, rxnorm_drug_name_canonical)
   ) %>%
-  select(-ref_drug_name, -raw_med_name, -raw_med_name_canonical, -rxnorm_drug_name, -rxnorm_drug_name_canonical)
+  select(-ref_drug_name, -name_code_drug, -raw_med_name, -raw_med_name_canonical, -rxnorm_drug_name, -rxnorm_drug_name_canonical)
 
 n_with_names <- sum(!is.na(all_detail$drug_name))
 n_chemo_rows <- sum(all_detail$treatment_type == "Chemotherapy")

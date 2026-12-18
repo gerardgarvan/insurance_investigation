@@ -906,6 +906,13 @@ BRENTUXIMAB_DRUG <- "Brentuximab Vedotin"
 # Set env var R2195_OWN_LABELS=off to restore the pre-219.5 Immunotherapy label for all three.
 DRUG_OWN_LABELS_SWITCH <- !identical(Sys.getenv("R2195_OWN_LABELS"), "off")
 
+# Phase 219.6 stage 2 -- identify MED_ADMIN administrations by medication name first.
+# Many administration records carry the diluent's code (for example RxNorm 313002, sodium chloride) or no code,
+# so the drug is read from RAW_MEDADMIN_MED_NAME (R/utils/utils_treatment.R, medadmin_name_first_hits()).
+# Default on. Set env var R2196_NAME_MATCH=off to restore the pre-219.6 behaviour; every pipeline output is then
+# identical to the output before this change.
+MEDADMIN_NAME_MATCH_SWITCH <- !identical(Sys.getenv("R2196_NAME_MATCH"), "off")
+
 BRENTUXIMAB_LABEL   <- "Brentuximab Vedotin"   # unchanged from BRENTUXIMAB_DRUG; kept for symmetry
 NIVOLUMAB_LABEL     <- "Nivolumab"
 PEMBROLIZUMAB_LABEL <- "Pembrolizumab"
@@ -4525,6 +4532,12 @@ apply_own_drug_type <- function(treatment_type,
   pembro_code <- nchar(code) > 0 & code %in% c(PEMBRO_HCPCS, PEMBRO_RXNORM_CUIS)
   any_code    <- bv_code | nivo_code | pembro_code
 
+  # Phase 219.6: a name-identified MED_ADMIN row carries triggering_code "NAME:<drug>". Read the drug from it
+  # when no drug_name is available (the R/26 streams and R/142 use the code tier only). Switch-gated.
+  if (MEDADMIN_NAME_MATCH_SWITCH) {
+    from_code <- ifelse(startsWith(code, "NAME:"), substring(code, 6L), "")
+    drug_name <- ifelse(nchar(trimws(ifelse(is.na(drug_name), "", drug_name))) > 0, drug_name, from_code)
+  }
   dn <- tolower(trimws(ifelse(is.na(drug_name), "", drug_name)))
   bv_name     <- !any_code & nchar(dn) > 0 & grepl("\\bbrentuximab", dn)
   nivo_name   <- !any_code & nchar(dn) > 0 & grepl("\\b(nivolumab|opdivo)\\b", dn)

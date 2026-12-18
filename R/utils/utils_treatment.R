@@ -184,12 +184,16 @@ load_ndc_crosswalk <- function() {
 #'   Only rows not already captured by RX/ND paths are added (anti-join on
 #'   ID + treatment_date). Existing callers pass neither argument so they are
 #'   unaffected (default FALSE skips the name tier entirely).
+#' @param name_first_types Phase 219.6. NULL (default) = unchanged. A character vector of treatment types (MED_ADMIN
+#'   only, and only when MEDADMIN_NAME_MATCH_SWITCH is TRUE) adds name-identified rows for the drugs of those types
+#'   (medadmin_name_first_hits()); source "MED_ADMIN_NAME_FIRST", triggering_code "NAME:<drug>". The counts are
+#'   attached to the result as attribute "name_first_counts".
 #' @return Tibble(ID, treatment_date, triggering_code) with distinct rows, or NULL.
 #'   When return_raw_name = TRUE: tibble(ID, treatment_date, triggering_code, raw_med_name).
 #'   When return_source = TRUE: adds a `source` column (see @param above).
 get_chemo_hits <- function(table_name, chemo_rxnorm, ndc_crosswalk = NULL,
                            return_raw_name = FALSE, return_source = FALSE,
-                           return_name_capture = FALSE) {
+                           return_name_capture = FALSE, name_first_types = NULL) {
   tbl <- safe_table(table_name)
   if (is.null(tbl)) {
     message(glue::glue("  [{table_name}] table not found — skipping chemo detection"))
@@ -349,6 +353,48 @@ get_chemo_hits <- function(table_name, chemo_rxnorm, ndc_crosswalk = NULL,
       result <- dplyr::bind_rows(result, name_hits_new)
     }
 
+    # --- Phase 219.6 stage 2: name first (switch-gated; NULL name_first_types = no change) ---
+    nf_counts <- NULL
+    if (!is.null(name_first_types) && isTRUE(MEDADMIN_NAME_MATCH_SWITCH)) {
+      if (!"RAW_MEDADMIN_MED_NAME" %in% colnames(tbl)) {
+        message("  [MED_ADMIN] RAW_MEDADMIN_MED_NAME absent — name-first tier skipped")
+      } else {
+        nf_tm <- ua_drug_type_map(); nf_vocab <- ua_name_vocab(nf_tm)
+        nf_listed <- medadmin_listed_rxnorm()
+        nf_q <- dplyr::filter(tbl, !is.na(MEDADMIN_START_DATE))
+        if (inherits(tbl, "tbl_lazy")) {
+          # Database-side reduction: rows whose name contains a vocabulary term (a superset of the R matcher),
+          # plus the rows the code side needs (RX with a listed CUI; every ND row). Terms and CUIs are not patient data.
+          q <- function(x) paste0("'", gsub("'", "''", x, fixed = TRUE), "'")
+          like_terms <- paste0("LOWER(RAW_MEDADMIN_MED_NAME) LIKE ", q(paste0("%", unique(nf_vocab$term), "%")), collapse = " OR ")
+          nf_q <- dplyr::filter(nf_q, dbplyr::sql(paste0(
+            "(", like_terms, ") OR (MEDADMIN_TYPE = 'RX' AND MEDADMIN_CODE IN (", paste(q(nf_listed), collapse = ", "),
+            ")) OR MEDADMIN_TYPE = 'ND'")))
+        }
+        nf_rows <- nf_q %>%
+          dplyr::select(ID, treatment_date = MEDADMIN_START_DATE, MEDADMIN_TYPE, MEDADMIN_CODE,
+                        raw_name = RAW_MEDADMIN_MED_NAME,
+                        dplyr::any_of(c(dose = "MEDADMIN_DOSE_ADMIN", partner = "SOURCE"))) %>%
+          dplyr::distinct() %>%
+          dplyr::collect()
+        nf <- medadmin_name_first_hits(nf_rows, call_types = name_first_types,
+                                       chemo_rxnorm = TREATMENT_CODES$chemo_rxnorm,
+                                       listed_rxnorm = nf_listed,
+                                       ndc_crosswalk = if (is.null(ndc_crosswalk)) character(0) else ndc_crosswalk,
+                                       vocab = nf_vocab, type_map = nf_tm)
+        nf_counts <- nf$counts
+        nf_hits <- nf$hits
+        if (!return_source) nf_hits <- dplyr::select(nf_hits, -source)
+        result <- dplyr::bind_rows(result, nf_hits)
+        sup <- function(x) if (x >= 1L && x <= 10L) "<11" else as.character(x)
+        message(glue::glue(
+          "  [MED_ADMIN 219.6] name-first ({paste(name_first_types, collapse = '/')}): ",
+          "name rows {sup(nf_counts$name_rows)}; multi-drug rows {sup(nf_counts$multi_drug_rows)}; ",
+          "usable-code rows kept {sup(nf_counts$usable_code_rows)}; already on file {sup(nf_counts$already_on_file)}; ",
+          "zero dose dropped {sup(nf_counts$zero_dose_dropped)}; added {sup(nf_counts$emitted_rows)}"))
+      }
+    }
+
     # Keep only the columns the caller asked for, preserving the original
     # 3-column contract when both return_raw_name and return_source are FALSE
     # (the default) so all existing callers are byte-identical to before.
@@ -356,6 +402,7 @@ get_chemo_hits <- function(table_name, chemo_rxnorm, ndc_crosswalk = NULL,
     if (return_raw_name || return_name_capture) keep_cols <- c(keep_cols, "raw_med_name")
     if (return_source) keep_cols <- c(keep_cols, "source")
     result <- dplyr::select(result, dplyr::any_of(keep_cols))
+    if (!is.null(nf_counts)) attr(result, "name_first_counts") <- nf_counts
     result
 
   } else {
@@ -385,6 +432,141 @@ build_p204_name_qc <- function(ma_dates) {
       n_patients_disp = dplyr::if_else(n_patients < 11L, "<11", as.character(n_patients))
     ) %>%
     dplyr::arrange(canonical, dplyr::desc(n_records))
+}
+
+#' RxNorm CUIs that get_chemo_hits() can match for MED_ADMIN across the two extractors (chemotherapy list plus the
+#' immunotherapy list without the vitamin CUIs R/26 removes). Phase 219.6.
+medadmin_listed_rxnorm <- function() {
+  unique(c(TREATMENT_CODES$chemo_rxnorm,
+           setdiff(TREATMENT_CODES$immunotherapy_rxnorm,
+                   names(QUESTIONABLE_IMMUNO_CODES)[QUESTIONABLE_IMMUNO_CODES == "questionable-vitamin"])))
+}
+
+#' Phase 219.6 stage 2: identify MED_ADMIN administrations by medication name first (pure function, no database).
+#'
+#' Per MED_ADMIN row and per treatment drug its RAW_MEDADMIN_MED_NAME resolves to (ua_resolve_all_names()):
+#'   * a row with a usable code (type RX with a listed CUI, or ND mapping through the crosswalk to a listed CUI)
+#'     keeps today's code-based result and gets no name row; if the code's drug (MEDICATION_LOOKUP) is known and
+#'     differs from the name's drug, the (code drug, name drug) pair is counted (rule 5);
+#'   * any other row becomes a detail row for that drug: triggering_code "NAME:<drug>", source "MED_ADMIN_NAME_FIRST";
+#'     a name that resolves to several drugs gives one row per drug (rule 6);
+#'   * a row not already on file is dropped when its administered dose is exactly zero; missing dose is kept (rule 4);
+#'   * a patient, drug and date already on file from MED_ADMIN is not added again (rule 7): a usable-code row of
+#'     that drug, or a row the existing name tier (get_chemo_hits(return_name_capture = TRUE)) captures today.
+#'
+#' @param rows data.frame: ID, treatment_date, MEDADMIN_TYPE, MEDADMIN_CODE, raw_name; optional dose, partner
+#' @param call_types treatment types the calling extractor owns (NULL = all types, for the report)
+#' @param chemo_rxnorm CUI list the existing name tier's same-day anti-join uses (TREATMENT_CODES$chemo_rxnorm)
+#' @return list(hits = tibble(ID, treatment_date, triggering_code, raw_med_name, source),
+#'              rows = tibble of kept (ID, treatment_date, canonical, treatment_type, partner, raw_name),
+#'              counts = named list incl. disagree = tibble(code_drug, name_drug, rows))
+medadmin_name_first_hits <- function(rows, call_types = NULL,
+                                     chemo_rxnorm = TREATMENT_CODES$chemo_rxnorm,
+                                     listed_rxnorm = medadmin_listed_rxnorm(),
+                                     ndc_crosswalk = character(0),
+                                     vocab = NULL, type_map = NULL, lookup = MEDICATION_LOOKUP) {
+  if (is.null(type_map)) type_map <- ua_drug_type_map()
+  if (is.null(vocab)) vocab <- ua_name_vocab(type_map)
+  day <- function(x) as.character(as.Date(substr(as.character(x), 1, 10)))
+  nokey <- function(...) paste(..., sep = "\r")
+  empty_hits <- tibble::tibble(ID = character(0), treatment_date = as.Date(character(0)),
+                               triggering_code = character(0), raw_med_name = character(0), source = character(0))
+  empty_rows <- tibble::tibble(ID = character(0), treatment_date = as.Date(character(0)), canonical = character(0),
+                               treatment_type = character(0), partner = character(0), raw_name = character(0))
+  counts <- list(rows_with_name = 0L, name_rows = 0L, multi_drug_rows = 0L, usable_code_rows = 0L,
+                 not_in_call_types = 0L, already_on_file = 0L, zero_dose_dropped = 0L, emitted_rows = 0L,
+                 disagree = tibble::tibble(code_drug = character(0), name_drug = character(0), rows = integer(0)))
+  if (is.null(rows) || nrow(rows) == 0L) return(list(hits = empty_hits, rows = empty_rows, counts = counts))
+  for (cn in c("dose", "partner")) if (!cn %in% names(rows)) rows[[cn]] <- NA
+  # rows without a name stay: a coded row of a drug on the same day is what "already on file" is judged against
+  rows <- rows[!is.na(rows$treatment_date), , drop = FALSE]
+  counts$rows_with_name <- sum(!is.na(rows$raw_name) & nchar(trimws(rows$raw_name)) > 0L)
+  if (nrow(rows) == 0L) return(list(hits = empty_hits, rows = empty_rows, counts = counts))
+  rows$.rid <- seq_len(nrow(rows))
+  rows$.day <- day(rows$treatment_date)
+  rows$.type <- toupper(trimws(ifelse(is.na(rows$MEDADMIN_TYPE), "", as.character(rows$MEDADMIN_TYPE))))
+  rows$.code <- trimws(ifelse(is.na(rows$MEDADMIN_CODE), "", as.character(rows$MEDADMIN_CODE)))
+
+  # --- code side: usable code, and the drug that code names ---
+  usable <- ua_code_status(rows$MEDADMIN_TYPE, rows$MEDADMIN_CODE, listed_rxnorm, ndc_crosswalk) == UA_STATUS_LEVELS[1]
+  cui <- rep(NA_character_, nrow(rows))
+  isrx <- usable & rows$.type == "RX"; cui[isrx] <- rows$.code[isrx]
+  isnd <- usable & rows$.type == "ND"
+  if (any(isnd) && length(ndc_crosswalk)) cui[isnd] <- unname(ndc_crosswalk[normalize_ndc(rows$.code[isnd])])
+  code_drug <- unname(lookup[cui]); code_drug[!usable] <- NA_character_
+  K_code <- unique(nokey(rows$ID, rows$.day, code_drug)[usable & !is.na(code_drug)])
+
+  # --- keys the existing name tier captures today (type not RX/ND and not blank; exact alias; no chemo-list RX/ND hit that day) ---
+  sc_names <- if (exists("SUPPORTIVE_CARE_NAMES")) SUPPORTIVE_CARE_NAMES else character(0)
+  known_canon <- setdiff(unique(unname(DRUG_NAME_ALIASES)), sc_names)
+  canon_old <- canonicalize_drug_name(toupper(trimws(rows$raw_name)))
+  old_equiv <- rows$.type != "" & !rows$.type %in% c("RX", "ND") & !tolower(trimws(canon_old)) %in% sc_names &
+    canon_old %in% known_canon
+  chemo_hit <- ua_code_status(rows$MEDADMIN_TYPE, rows$MEDADMIN_CODE, chemo_rxnorm, ndc_crosswalk) == UA_STATUS_LEVELS[1]
+  S_chemo <- unique(nokey(rows$ID, rows$.day)[chemo_hit])
+  K_old <- unique(nokey(rows$ID, rows$.day, canon_old)[old_equiv & !nokey(rows$ID, rows$.day) %in% S_chemo])
+
+  # --- name side: every treatment drug the name resolves to ---
+  nm <- ua_resolve_all_names(rows$raw_name, vocab, type_map)
+  if (nrow(nm) == 0L) return(list(hits = empty_hits, rows = empty_rows, counts = counts))
+  long <- merge(rows, nm, by.x = "raw_name", by.y = "raw", sort = FALSE)
+  long <- merge(long, as.data.frame(type_map[, c("canonical", "treatment_type")]), by = "canonical", sort = FALSE)
+  long <- long[order(long$.rid, long$canonical), , drop = FALSE]
+  counts$name_rows <- length(unique(long$.rid))
+  nd <- table(long$.rid)
+  counts$multi_drug_rows <- sum(nd > 1L)
+
+  # usable-code rows keep today's result; count disagreements (rule 5)
+  u <- usable[long$.rid]
+  counts$usable_code_rows <- length(unique(long$.rid[u]))
+  cd <- code_drug[long$.rid]
+  row_has_code_drug <- as.logical(ave(as.integer(long$canonical == cd & !is.na(cd)), long$.rid, FUN = max))
+  dis <- u & !is.na(cd) & cd != long$canonical & !row_has_code_drug
+  if (any(dis)) counts$disagree <- tibble::tibble(code_drug = cd[dis], name_drug = long$canonical[dis]) |>
+    dplyr::count(code_drug, name_drug, name = "rows") |> dplyr::arrange(dplyr::desc(rows))
+  long <- long[!u, , drop = FALSE]
+  if (!is.null(call_types)) {
+    counts$not_in_call_types <- sum(!long$treatment_type %in% call_types)
+    long <- long[long$treatment_type %in% call_types, , drop = FALSE]
+  }
+  k <- nokey(long$ID, long$.day, long$canonical)
+  on_file <- k %in% c(K_code, K_old)
+  counts$already_on_file <- sum(on_file)
+  long <- long[!on_file, , drop = FALSE]
+  dose <- suppressWarnings(as.numeric(long$dose))
+  zero <- !is.na(dose) & dose == 0
+  counts$zero_dose_dropped <- sum(zero)
+  long <- long[!zero, , drop = FALSE]
+  counts$emitted_rows <- nrow(long)
+  if (nrow(long) == 0L) return(list(hits = empty_hits, rows = empty_rows, counts = counts))
+  kept <- tibble::tibble(ID = long$ID, treatment_date = long$treatment_date, canonical = long$canonical,
+                         treatment_type = long$treatment_type, partner = as.character(long$partner), raw_name = long$raw_name)
+  hits <- kept |>
+    dplyr::mutate(triggering_code = paste0("NAME:", canonical)) |>
+    dplyr::group_by(ID, treatment_date, triggering_code) |>
+    dplyr::summarise(raw_med_name = dplyr::first(raw_name), .groups = "drop") |>
+    dplyr::mutate(source = "MED_ADMIN_NAME_FIRST")
+  list(hits = hits, rows = kept, counts = counts)
+}
+
+#' Drop name-first rows whose patient, drug and date another source already carries (rule 7; R/26 extractors).
+#' @param ma_dates MED_ADMIN hits incl. `source`; @param others list of tibbles with ID, treatment_date, triggering_code
+drop_name_rows_on_file <- function(ma_dates, others, lookup = MEDICATION_LOOKUP) {
+  if (is.null(ma_dates) || !"source" %in% names(ma_dates)) return(ma_dates)
+  nf <- ma_dates$source %in% "MED_ADMIN_NAME_FIRST"
+  if (!any(nf)) return(ma_dates)
+  day <- function(x) as.character(as.Date(substr(as.character(x), 1, 10)))
+  oth <- dplyr::bind_rows(lapply(Filter(Negate(is.null), others),
+                                 function(d) data.frame(ID = d$ID, dt = day(d$treatment_date),
+                                                        drug = unname(lookup[as.character(d$triggering_code)]),
+                                                        stringsAsFactors = FALSE)))
+  oth <- oth[!is.na(oth$drug), , drop = FALSE]
+  key <- paste(ma_dates$ID, day(ma_dates$treatment_date), sub("^NAME:", "", ma_dates$triggering_code), sep = "\r")
+  drop <- nf & key %in% paste(oth$ID, oth$dt, oth$drug, sep = "\r")
+  n_drop <- sum(drop)
+  out <- ma_dates[!drop, , drop = FALSE]
+  attr(out, "name_first_dropped_other_sources") <- n_drop
+  out
 }
 
 #' Get all patients with at least one HL diagnosis code (SURV-02, D-01..D-04, D-24)
