@@ -4,6 +4,7 @@
 # Run from the repo root, in a fresh session, after `git pull`:
 #   module load R/4.5
 #   R --no-save -q -e 'source("R/tools/run_2195_hpg.R")' 2>&1 | tee output/logs/run_2195_$(date +%Y%m%d_%H%M).log
+# To resume after a failure, set the step first, for example:  export R2195_START_AT=180
 #
 # What it does, in order (steps from 219.5-03-SUMMARY.md, am_N section):
 #   1. keeps the pre-phase Gantt and stage2 files in output/internal (never overwrites a backup)
@@ -81,43 +82,48 @@ if (n_pre != 34L)
        "Restore the delivered gantt_episodes_180.csv as ", pre_gantt, " before running.", call. = FALSE)
 
 # ---- 2. rerun the treatment and Gantt steps --------------------------------------
-run_script("R/26_treatment_episodes.R")
-run_script("R/28_episode_classification.R")
+# R2195_START_AT lets a failed run resume: 26 (default), 28, 180, 53, 29, 142, 206, report, 88
+ORDER <- c("26", "28", "180", "53", "29", "142", "206", "report", "88")
+START_AT <- Sys.getenv("R2195_START_AT", "26")
+if (!START_AT %in% ORDER) stop("[run_2195] R2195_START_AT must be one of: ", paste(ORDER, collapse = ", "), call. = FALSE)
+todo <- function(step) match(step, ORDER) >= match(START_AT, ORDER)
+say("starting at step: ", START_AT)
 
-# 180-day enrichment pass: run the exact call R/39 uses, so its file names are not retyped here.
-say("START R/28 180-day pass (call taken from R/39_run_all_investigations.R)")
-txt <- readLines("R/39_run_all_investigations.R", warn = FALSE)
-hit <- grep("p143_out_suffix", txt)
-if (!length(hit)) stop("[run_2195] could not find the 180-day pass (p143_out_suffix) in R/39.", call. = FALSE)
-s0 <- max(grep("with_options\\(", txt[seq_len(hit[1])]))
-call180 <- NULL
-for (e0 in hit[1]:min(hit[1] + 25L, length(txt))) {
-  call180 <- tryCatch(parse(text = txt[s0:e0]), error = function(e) NULL)
-  if (!is.null(call180)) break
+if (todo("26")) run_script("R/26_treatment_episodes.R")
+if (todo("28")) run_script("R/28_episode_classification.R")
+
+if (todo("180")) {
+  # 180-day enrichment pass, exactly as R/39_run_all_investigations.R lines 168-175 (checked 2026-12-18)
+  say("START R/28 180-day pass")
+  od <- CONFIG$cache$outputs_dir
+  need180 <- file.path(od, c("treatment_episodes_180.rds", "treatment_episode_detail_180.rds"))
+  if (!all(file.exists(need180)))
+    stop("[run_2195] 180-day inputs missing (R/26 writes them): ", paste(need180[!file.exists(need180)], collapse = ", "), call. = FALSE)
+  t0 <- Sys.time()
+  withr::with_options(
+    list(p143_episodes_rds = file.path(od, "treatment_episodes_180.rds"),
+         p143_detail_rds   = file.path(od, "treatment_episode_detail_180.rds"),
+         p143_out_rds      = file.path(od, "treatment_episodes_180_enriched.rds"),
+         p143_out_suffix   = "_180_enriched"),
+    source("R/28_episode_classification.R", local = fresh())
+  )
+  say("DONE  R/28 180-day pass", sprintf(" (%.1f min)", as.numeric(difftime(Sys.time(), t0, units = "mins"))))
+  enr <- file.path(od, "treatment_episodes_180_enriched.rds")
+  if (!file.exists(enr) || file.mtime(enr) < file.mtime(need180[1]))
+    stop("[run_2195] treatment_episodes_180_enriched.rds was not rewritten by the 180-day pass.", call. = FALSE)
 }
-if (is.null(call180)) stop("[run_2195] could not parse the 180-day call in R/39 starting at line ", s0, call. = FALSE)
-cat(paste0("    ", txt[s0:e0]), sep = "\n")
-need <- setdiff(all.vars(call180[[1]]), c("CONFIG", "T", "F"))
-gone <- need[!vapply(need, exists, logical(1), envir = globalenv())]
-if (length(gone))
-  stop("[run_2195] the 180-day call in R/39 uses objects not defined here: ", paste(gone, collapse = ", "),
-       ". Paste the lines printed above so the script can be adjusted.", call. = FALSE)
-t0 <- Sys.time()
-eval(call180[[1]], envir = globalenv())
-say("DONE  R/28 180-day pass", sprintf(" (%.1f min)", as.numeric(difftime(Sys.time(), t0, units = "mins"))))
 
-run_script("R/53_death_date_validation.R")
-run_script("R/29_first_line_and_death_analysis.R")
-run_script("R/142_gantt_180_export.R")
-Sys.setenv(R206_MODE = "direct")
-run_script("R/206_apply_decisions_gantt180.R")
+if (todo("53"))  run_script("R/53_death_date_validation.R")
+if (todo("29"))  run_script("R/29_first_line_and_death_analysis.R")
+if (todo("142")) run_script("R/142_gantt_180_export.R")
+if (todo("206")) { Sys.setenv(R206_MODE = "direct"); run_script("R/206_apply_decisions_gantt180.R") }
 
 # ---- 3. report --------------------------------------------------------------------
 Sys.setenv(R219_5_PRE_PHASE_GANTT_CSV  = pre_gantt,
            R219_5_PRE_PHASE_DETAIL_CSV = pre_detail,
            R219_5_STAGE2_PRE_RDS       = pre_stage2,
            R219_5_STAGE2_POST_RDS      = file.path(CONFIG$cache$outputs_dir, "treatment_episodes_stage2.rds"))
-run_script("R/219_5_drug_label_report.R")
+if (todo("report")) run_script("R/219_5_drug_label_report.R")
 
 # ---- 4. smoke test (reports failures, does not stop this script) -------------------
 ok88 <- run_script("R/88_smoke_test_comprehensive.R", must = FALSE)
