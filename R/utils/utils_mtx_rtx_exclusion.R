@@ -1,7 +1,9 @@
 # ==============================================================================
 # utils_mtx_rtx_exclusion.R -- Phase 219.2: methotrexate / rituximab exclusion (drug-matched)
 # ==============================================================================
-# Decisions D03 (remove all), D14 (drug-matched diagnoses), D16 (no registry exemption).
+# Decisions D03 (option C since 2026-12-18: flag only, remove none; the switch MTX_RTX_EXCLUSION_SWITCH is
+# OFF by default and turns the original "remove all" back on), D14 (drug-matched diagnoses; defines who is
+# flagged), D16 (no registry exemption; no effect while the switch is off).
 # Pure functions except mtx_rtx_build_table(), which reads DuckDB through the existing helpers
 # get_drug_exposure_ids() and build_autoimmune_dx_flags() (utils_doi.R). No patient-level output.
 # Config: MTX_RTX_DRUG_DX_MAP, MTX_RTX_DX_LABEL_KEYS, MTX_RTX_EXCLUSION_SWITCH, MTX_RTX_BOTH_DRUGS_RULE.
@@ -132,7 +134,7 @@ mtx_rtx_build_table <- function(cohort_ids, rule = MTX_RTX_BOTH_DRUGS_RULE) {
 mtx_rtx_cohort_step <- function(cohort_ids, enabled = MTX_RTX_EXCLUSION_SWITCH,
                                 rule = MTX_RTX_BOTH_DRUGS_RULE, label = "219.2") {
   if (!isTRUE(enabled)) {
-    message(sprintf("  [%s] methotrexate/rituximab exclusion OFF (R2192_EXCLUSION): cohort unchanged", label))
+    message(sprintf("  [%s] methotrexate/rituximab exclusion OFF (default; D03 flag only, R2192_EXCLUSION=on applies it): cohort unchanged, none removed", label))
     return(list(cohort = unique(as.character(cohort_ids)), removed = character(0),
                 table = NULL, enabled = FALSE))
   }

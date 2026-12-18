@@ -110,7 +110,7 @@ am_rule_matrix_static <- function() {
       "utils_doi 506-646 (build_immune_flags); R/142 655-744; config 832-870 (IMMUNE_FLAG_*)",
       "Conflicts with AM-R02 path 3 (keeps the 76). Code: immune_flag = (rituximab OR methotrexate) AND narrow immune dx list, i.e. MTX/RTX WITH a qualifying dx; it marks, never filters (2026-11-12 team decision). The AM's population (WITHOUT dx) is not a column in the Gantt. Script counts under both 'without' definitions and three cohort readings.",
       "543; 76; 14; 16",
-      "Team decision needed: remove all 543 / keep the 76 with brentuximab / keep flag only. Script reports the counts for each reading.",
+      "Decided (GG 2026-12-18, D03 option C): flag only, remove none; this replaced 'remove all' (2026-12-10). The Phase 219.2 exclusion stays in the code behind R2192_EXCLUSION, off by default. Script still reports the counts for each reading.",
       "Team"),
     r("AM-R05", "2.1 header",
       "Current Cohort Definition (Authoritative) (8420 total)",
@@ -317,7 +317,7 @@ am_gg_tasks <- function() {
     t("T16", "AM-R03", "2.1 Exclusion", "129 F/F: what diagnoses do they have in TR? 11 T/F: look at dates of diagnoses.",
       "Map diagnoses of the 129 (frequency table + internal patient file); dates review for the 11", "Open", "217 (TR-04)"),
     t("T17", "AM-R04", "2.1 Exclusion", "Remove all of these (543).",
-      "Report counts per reading; team decides (KP-1)", "Counts in this phase; decision open", "Team"),
+      "Report counts per reading; team decides (KP-1)", "Decided 2026-12-18 (D03 option C): flag only, nobody removed; exclusion switch R2192_EXCLUSION off by default", "Team"),
     t("T18", "AM-R21", "2.1 Cohort", "Of the 710 w/ HL in TR, how many would be correctly ID'ed by our incl./excl. rules?",
       "Supply per-patient flag to AC", "AC item 4.4; support in 220 (HAND-02)", "220", "AC"),
     t("T19", "AM-R20", "2.1 Index Date", "Index Date Definition / Observation Window Requirements (blank)",
@@ -338,8 +338,8 @@ am_ambiguities_static <- function() {
                    meaning = meaning, count_key = count_key, count = NA_character_)
   dplyr::bind_rows(
     a("A01", "AM-R04", "Remove all of these (543) vs path 3 keeps those with brentuximab (76)",
-      "code", "immune_flag marks only; nobody removed (2026-11-12 decision)", "r04_code_remaining"),
-    a("A01", "AM-R04", "", "all", "Remove every MTX/RTX patient without a corresponding dx", "r04_all_remaining"),
+      "code", "immune_flag marks only; nobody removed (2026-11-12 decision; D03 option C, 2026-12-18: current rule, exclusion switch off)", "r04_code_remaining"),
+    a("A01", "AM-R04", "", "all", "Remove every MTX/RTX patient without a corresponding dx (former D03 option A, 2026-12-10; now only with R2192_EXCLUSION=on)", "r04_all_remaining"),
     a("A01", "AM-R04", "", "keep_bv", "Remove MTX/RTX without dx unless ever brentuximab (path 3)", "r04_keepbv_remaining"),
     a("A02", "AM-R04", "'corresponding autoimmune diagnosis'",
       "broad", "has_autoimmune_dx (AUTOIMMUNE_DX_CODES, broad list)", "r04_without_broad"),

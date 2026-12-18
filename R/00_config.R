@@ -984,8 +984,10 @@ stopifnot("IMMUNE_DRUG_DEFS names must match IMMUNE_FLAG_DRUGS + BV + Nivo + Pem
                      c(IMMUNE_FLAG_DRUGS, BRENTUXIMAB_DRUG, "Nivolumab", "Pembrolizumab")))
 
 # Phase 219.2 (decisions D03, D14, D16; GG 2026-12-10/11): patients who received methotrexate or
-# rituximab WITHOUT a diagnosis listed for that drug are removed from the HL cohort (Analytic Manual
-# 2.1 exclusion). Brentuximab does not exempt (D03); a tumor-registry HL diagnosis does not exempt (D16).
+# rituximab WITHOUT a diagnosis listed for that drug (Analytic Manual 2.1 exclusion). Since am_R (D03
+# changed to option C, flag only, GG 2026-12-18) they are FLAGGED, NOT REMOVED, unless
+# MTX_RTX_EXCLUSION_SWITCH is turned on. D14 (drug-matched list) defines who is flagged. D16 has no effect
+# while the switch is off. Brentuximab does not exempt; a tumor-registry HL diagnosis does not exempt.
 # Pairing of drug to diagnosis (D14), from "Autoimmune Diagnosis codes based on Rituximab and MTX.xlsx":
 #   Rituximab:    rheumatoid arthritis, GPA, MPA, pemphigus vulgaris
 #   Methotrexate: rheumatoid arthritis, polyarticular JIA, psoriasis
@@ -1020,9 +1022,10 @@ stopifnot(
     all(unlist(MTX_RTX_DX_LABEL_KEYS) %in% c(names(AUTOIMMUNE_DX_CODES$icd10), names(AUTOIMMUNE_DX_CODES$icd9)))
 )
 
-# MTX_RTX_EXCLUSION_SWITCH (env R2192_EXCLUSION, default on): TRUE applies the exclusion in the cohort
-# rule; "off"/"FALSE"/"0" reproduces the pre-219.2 cohort.
-MTX_RTX_EXCLUSION_SWITCH <- !toupper(Sys.getenv("R2192_EXCLUSION", "ON")) %in% c("OFF", "FALSE", "0", "NO")
+# MTX_RTX_EXCLUSION_SWITCH (env R2192_EXCLUSION, default OFF since am_R, GG 2026-12-18: D03 is flag only,
+# remove none): FALSE leaves the cohort equal to the pre-219.2 cohort and the rule only identifies the
+# patients it would flag. TRUE ("on"/"TRUE"/"1"/"yes") applies the Phase 219.2 exclusion in the cohort rule.
+MTX_RTX_EXCLUSION_SWITCH <- toupper(Sys.getenv("R2192_EXCLUSION", "OFF")) %in% c("ON", "TRUE", "1", "YES")
 
 # MTX_RTX_BOTH_DRUGS_RULE (env R2192_BOTH_RULE, default "each"; WORKING ASSUMPTION, GG to confirm):
 # a patient who received both drugs is kept only if EVERY received drug has a listed diagnosis ("each");

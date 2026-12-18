@@ -8657,7 +8657,7 @@ p219_47 <- p213_rd("R/47_cancer_summary_refined.R")
 p219_02 <- p213_rd("R/02_harmonize_payer.R")
 p219_s  <- p213_rd("R/219_cohort_rules_report.R")
 p219_c  <- p213_rd("R/00_config.R")
-check("DX-03: the only permitted exclusion of a TR HL patient (DEMOGRAPHIC) is Final.Decision NHL; the assertion stops on any other exclusion and if an NHL-decision patient is in the cohort; R/47 calls it; the NHL decision is applied once in build_tr_lymphoma_flags() with no include/exclude switch (Phase 219, decision 2026-12-10)",
+check("DX-03: the only permitted exclusion of a TR HL patient (DEMOGRAPHIC) is Final.Decision NHL (plus the MTX/RTX exclusion only while its switch is on, off by default since am_R); the assertion stops on any other exclusion and if an NHL-decision patient is in the cohort; R/47 calls it; the NHL decision is applied once in build_tr_lymphoma_flags() with no include/exclude switch (Phase 219, decision 2026-12-10)",
       grepl("assert_tr_hl_not_excluded(", p219_47, fixed = TRUE) &&
         grepl("apply_nhl_decision_to_flags(", p213_rd("R/utils/utils_cancer.R"), fixed = TRUE) &&
         grepl("apply_nhl_decision_to_flags(", p219_s, fixed = TRUE) &&
@@ -8682,7 +8682,8 @@ check("DX-02: one helper resolve_hl_dx_date() used by R/47 and R/02 behind HL_DX
             ICD_CODES$tr_hl_histology)
           r219$date_new == as.Date("2015-06-01") && r219$date_old == as.Date("2014-01-01") })
 
-# Phase 219.2: methotrexate / rituximab exclusion, drug-matched (D03, D14, D16). Synthetic checks run everywhere;
+# Phase 219.2: methotrexate / rituximab exclusion, drug-matched (D03, D14, D16). am_R (2026-12-18): D03 is flag only, so the
+# switch is OFF by default and the rule only flags. Synthetic checks run everywhere;
 # output checks SKIP when the pinned files are absent (env R2192_REPORT_XLSX, R2192_INTERNAL_CSV; no "newest file" pick).
 p2192_u  <- p213_rd("R/utils/utils_mtx_rtx_exclusion.R")
 p2192_s  <- p213_rd("R/219_2_mtx_rtx_exclusion_report.R")
@@ -8691,10 +8692,11 @@ p2192_ex <- function(...) { l <- list(...); dplyr::tibble(ID = rep(names(l), len
 p2192_dx <- function(...) { l <- list(...)
   if (!length(l)) return(dplyr::tibble(ID = character(0), matched_key = character(0)))
   dplyr::tibble(ID = rep(names(l), lengths(l)), matched_key = unlist(l, use.names = FALSE)) }
-check("Phase 219.2: config MTX_RTX_DRUG_DX_MAP resolves every label to existing AUTOIMMUNE_DX_CODES keys; switch default on; both-drugs rule default 'each'",
+check("Phase 219.2: config MTX_RTX_DRUG_DX_MAP resolves every label to existing AUTOIMMUNE_DX_CODES keys; switch default OFF (am_R, D03 flag only; on only with R2192_EXCLUSION=on); both-drugs rule default 'each'",
       exists("MTX_RTX_DRUG_DX_MAP") && all(unlist(MTX_RTX_DRUG_DX_MAP) %in% names(MTX_RTX_DX_LABEL_KEYS)) &&
         all(unlist(MTX_RTX_DX_LABEL_KEYS) %in% c(names(AUTOIMMUNE_DX_CODES$icd10), names(AUTOIMMUNE_DX_CODES$icd9))) &&
-        is.logical(MTX_RTX_EXCLUSION_SWITCH) && MTX_RTX_BOTH_DRUGS_RULE %in% c("each", "any"))
+        is.logical(MTX_RTX_EXCLUSION_SWITCH) && MTX_RTX_BOTH_DRUGS_RULE %in% c("each", "any") &&
+        (nzchar(Sys.getenv("R2192_EXCLUSION", "")) || identical(MTX_RTX_EXCLUSION_SWITCH, FALSE)))
 check("Phase 219.2: exclusion removes only exposed patients; rule 'each' never removes a patient with a matched diagnosis for every received drug; brentuximab and registry HL do not exempt",
       { t2192 <- mtx_rtx_exclusion_table(p2192_ex(r_no = "Rituximab", r_ra = "Rituximab", m_ps = "Methotrexate",
                                                   both_ps = c("Rituximab", "Methotrexate"), bv = c("Methotrexate", "Brentuximab Vedotin")),
@@ -8704,9 +8706,14 @@ check("Phase 219.2: exclusion removes only exposed patients; rule 'each' never r
           !inherits(try(mtx_rtx_assert_guards(c("r_no", "r_ra", "m_ps", "both_ps", "bv", "unexposed"), s2192$cohort, t2192, TRUE, "each"), silent = TRUE), "try-error") &&
           # 'any' keeps the patient with one matched drug
           !mtx_rtx_exclusion_table(p2192_ex(both_ps = c("Rituximab", "Methotrexate")), p2192_dx(both_ps = "L40"), rule = "any")$mtx_rtx_excluded })
-check("Phase 219.2: switch off leaves the cohort equal to the pre-219.2 cohort",
-      identical(mtx_rtx_apply_exclusion(c("a", "b"), mtx_rtx_exclusion_table(p2192_ex(a = "Rituximab"), p2192_dx()), FALSE)$cohort, c("a", "b")))
-check("Phase 219.2 DX-03: permits exactly two reasons for excluding a TR HL patient (Final.Decision NHL; the MTX/RTX exclusion) and nothing else; R/47 and R/219 pass the exclusion IDs",
+check("Phase 219.2: switch off (the default) leaves the cohort equal to the pre-219.2 cohort and removes nobody; the rule still identifies the flagged patient",
+      { t_off <- mtx_rtx_exclusion_table(p2192_ex(a = "Rituximab"), p2192_dx())
+        s_off <- mtx_rtx_apply_exclusion(c("a", "b"), t_off, FALSE)
+        identical(s_off$cohort, c("a", "b")) && length(s_off$removed) == 0L && isTRUE(t_off$mtx_rtx_excluded[t_off$ID == "a"]) &&
+          !inherits(try(mtx_rtx_assert_guards(c("a", "b"), s_off$cohort, t_off, FALSE, "each"), silent = TRUE), "try-error") &&
+          # DX-03 with the switch off: Final.Decision NHL is the only permitted reason; no MTX/RTX ids passed
+          !inherits(try(assert_tr_hl_not_excluded(c("a"), c("a", "b"), c("a", "b"), "b", s_off$removed), silent = TRUE), "try-error") })
+check("Phase 219.2 DX-03: with the MTX/RTX switch on, permits exactly two reasons for excluding a TR HL patient (Final.Decision NHL; the MTX/RTX exclusion) and nothing else (with it off, only Final.Decision NHL); R/47 and R/219 pass the exclusion IDs",
       !inherits(try(assert_tr_hl_not_excluded(c("a"), c("a", "b", "c"), c("a", "b", "c"), "b", "c"), silent = TRUE), "try-error") &&
         inherits(try(assert_tr_hl_not_excluded(c("a"), c("a", "b", "c"), c("a", "b", "c"), "b"), silent = TRUE), "try-error") &&
         inherits(try(assert_tr_hl_not_excluded(c("a"), c("a", "b", "c"), c("a", "b", "c"), character(0), "c"), silent = TRUE), "try-error") &&
@@ -8716,11 +8723,11 @@ check("Phase 219.2 DX-03: permits exactly two reasons for excluding a TR HL pati
 check("Phase 219.2 DX-04: chemotherapy still never admits a patient (guard unchanged; exclusion step only removes)",
       inherits(try(assert_cohort_independent_of_chemo(c("a", "z"), "a", character(0), "z", "n"), silent = TRUE), "try-error") &&
         grepl("assert_cohort_independent_of_chemo(", p219_s, fixed = TRUE) && !grepl("immune_flag", p2192_u, fixed = TRUE))
-check("Phase 219.2: R/219_2 parses and calls the shared helpers; writes KEY first, internal csv under output/internal",
+check("Phase 219.2: R/219_2 parses and calls the shared helpers; states the switch state (flagged, not removed when off); writes KEY first, internal csv under output/internal",
       nzchar(p2192_s) && nzchar(p2192_u) && !inherits(try(parse(text = p2192_s), silent = TRUE), "try-error") &&
         all(vapply(c("mtx_rtx_build_table(", "mtx_rtx_apply_exclusion(", "mtx_rtx_assert_guards(", "output/internal|\"internal\""),
                    function(f) grepl(f, p2192_s, fixed = !grepl("|", f, fixed = TRUE)), logical(1))) &&
-        grepl("KEY = key", p2192_s, fixed = TRUE))
+        grepl("KEY = key", p2192_s, fixed = TRUE) && grepl("flagged, not removed", p2192_s, fixed = TRUE))
 p2192_x <- Sys.getenv("R2192_REPORT_XLSX", "")
 if (!nzchar(p2192_x) || !file.exists(p2192_x) || !requireNamespace("openxlsx", quietly = TRUE)) {
   skip_check("Phase 219.2 report workbook (KEY first; suppression)", "R2192_REPORT_XLSX unset or file absent")

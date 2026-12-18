@@ -1,5 +1,7 @@
 # Proposed Analytic Manual insertion: Section 2.1 exclusion, methotrexate / rituximab (dated 2026-12-11)
 
+> **Superseded in part (2026-12-18, am_R):** decision D03 is now option C, flag only, remove none. The exclusion below is switched off by default (`R2192_EXCLUSION`); the patients it identifies are flagged, not removed, and the cohort is unchanged. The text below describes the behaviour with the switch on. D16 has no effect while the switch is off.
+
 Insertion only. No existing Analytic Manual text is deleted or replaced; superseded sentences are marked by decision ID and stay in place. Counts are placeholders for GG to fill from `R/219_2_mtx_rtx_exclusion_report.R`.
 
 ## Exclusion as implemented (Phase 219.2; decisions D03, D14, D16)

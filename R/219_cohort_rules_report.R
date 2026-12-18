@@ -27,8 +27,9 @@
 # switch: Final.Decision NHL = counted as NHL, excluded. The report shows the crosstab and the cohort before and
 # after the decision; the 'before' cohort reproduces the earlier 9,179 for comparison.
 #
-# Phase 219.2: the methotrexate/rituximab exclusion (R2192_EXCLUSION, R2192_BOTH_RULE) is applied after the NHL decision;
-# cohort_new below is the cohort after both. DX-03 permits exactly two reasons to exclude a TR-HL patient.
+# Phase 219.2: the methotrexate/rituximab exclusion (R2192_EXCLUSION, default OFF since am_R; R2192_BOTH_RULE) is applied
+# after the NHL decision only when the switch is on; cohort_new below is the cohort after both. DX-03 permits Final.Decision
+# NHL as the one reason to exclude a TR-HL patient, plus the MTX/RTX exclusion only while its switch is on.
 #
 # Run interactively on HiPerGator:
 #   module load R/4.5; R --no-save
@@ -155,7 +156,7 @@ dx03 <- assert_tr_hl_not_excluded(cohort_new, ids_hl_pre, ids_demog, nhl_dec_ids
                                   mtx_rtx_excluded_ids = mtx219$removed)
 d3 <- c(supp_cell(dx03$n_tr_hl_in_demog),
         suppress_derived_total(dx03$n_in_cohort, dx03$n_excluded_by_decision + dx03$n_excluded_by_mtx_rtx))   # in cohort = total - excluded
-message(glue("  DX-03 OK: TR-HL (before decision) in DEMOGRAPHIC {d3[1]}; in cohort {d3[2]}; ",
+message(glue("  DX-03 OK ({if (MTX_RTX_EXCLUSION_SWITCH) 'MTX/RTX exclusion switch ON: two permitted reasons' else 'MTX/RTX exclusion switch OFF: Final.Decision NHL is the only permitted reason'}): TR-HL (before decision) in DEMOGRAPHIC {d3[1]}; in cohort {d3[2]}; ",
              "excluded as Final.Decision NHL: {fmt_sup(dx03$n_excluded_by_decision)}; ",
              "excluded by MTX/RTX exclusion: {fmt_sup(dx03$n_excluded_by_mtx_rtx)}"))
 

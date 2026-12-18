@@ -277,8 +277,9 @@ apply_nhl_decision_to_flags <- function(flags, decisions, id_col = "ID") {
 #' Final.Decision is NHL is in the cohort. Stops on violation (counts only in the message).
 #' @param tr_hl_ids TR HL IDs before the NHL decision reclassification
 #' @param nhl_decision_ids IDs with Final.Decision NHL (hl_dx_nhl_decision_ids())
-#' Phase 219.2 (D16): a second permitted reason is the methotrexate/rituximab exclusion
-#' (`mtx_rtx_excluded_ids`, default none = pre-219.2 behaviour). A patient with both reasons counts as
+#' Phase 219.2 (D16): a second permitted reason exists only while the methotrexate/rituximab exclusion
+#' switch is on (`mtx_rtx_excluded_ids`; default none, which is the case with the switch off since am_R,
+#' so Final.Decision NHL is then the only permitted reason). A patient with both reasons counts as
 #' excluded by the decision. No other reason is permitted.
 #' @return invisible list(n_tr_hl_in_demog, n_in_cohort, n_excluded_by_decision, n_excluded_by_mtx_rtx)
 assert_tr_hl_not_excluded <- function(cohort_ids, tr_hl_ids, demog_ids, nhl_decision_ids = character(0),

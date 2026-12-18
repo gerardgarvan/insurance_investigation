@@ -18,7 +18,9 @@ test_that("config: map resolves, labels cover the two lists, keys exist in AUTOI
   expect_true("M05" %in% MTX_RTX_DX_LABEL_KEYS[["Rheumatoid Arthritis"]])
   expect_true("M313" %in% MTX_RTX_DX_LABEL_KEYS[["GPA"]])
   expect_identical(MTX_RTX_BOTH_DRUGS_RULE, "each")
-  expect_true(MTX_RTX_EXCLUSION_SWITCH)
+  # am_R (D03 flag only, 2026-12-18): the switch is off unless R2192_EXCLUSION is set to on
+  skip_if(nzchar(Sys.getenv("R2192_EXCLUSION", "")), "R2192_EXCLUSION set in this session")
+  expect_false(MTX_RTX_EXCLUSION_SWITCH)
 })
 
 test_that("each drug alone: removed without its own diagnosis, kept with it", {
@@ -98,4 +100,16 @@ test_that("DX-04: chemo designation still cannot admit a patient after the exclu
   expect_error(assert_cohort_independent_of_chemo(c("a", "z"), "a", character(0), "z", "n"), "DX-04")
   g <- assert_cohort_independent_of_chemo(c("a"), "a", character(0), c("a", "z"), "n")
   expect_equal(g$n_chemo_not_dx_in_cohort, 0L)
+})
+
+test_that("DX-03 with the switch off: Final.Decision NHL is the only permitted reason; with it on, the MTX/RTX ids are a second reason", {
+  # switch off: the step removes nobody, so no MTX/RTX ids are passed
+  expect_no_error(assert_tr_hl_not_excluded(c("a"), c("a", "b"), c("a", "b"), "b", character(0)))
+  expect_error(assert_tr_hl_not_excluded(c("a"), c("a", "b", "c"), c("a", "b", "c"), "b", character(0)), "DX-03")
+  # switch on: a patient removed by the exclusion is permitted
+  expect_no_error(assert_tr_hl_not_excluded(c("a"), c("a", "b", "c"), c("a", "b", "c"), "b", "c"))
+  # the rule still identifies the flagged patient while nobody is removed
+  t <- tbl(ex(r_no = RTX), dxr())
+  st <- mtx_rtx_apply_exclusion("r_no", t, enabled = FALSE)
+  expect_true(excl(t, "r_no")); expect_identical(st$removed, character(0)); expect_identical(st$cohort, "r_no")
 })

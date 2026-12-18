@@ -1258,7 +1258,7 @@ Plans:
 - [ ] **Phase 218: DOB Source and >89 Age Masking** -- DEMOGRAPHIC.BIRTH_DATE single source, dob_masked, age category, D-AGE-1 switch (AGE-01..06)
 - [ ] **Phase 218.1: DOB Discrepancy and Negative-Age Table** (INSERTED) -- patient list with all DOB sources and diagnosis dates; aggregate counts by source pair and level
 - [ ] **Phase 219: Cohort Rules** -- HL date when HL+NHL, TR-HL never excluded, chemo-path guard, old-vs-new waterfall (DX-01..05)
-- [ ] **Phase 219.2: Methotrexate/rituximab exclusion (drug-matched)** (INSERTED) -- D03 remove all, D14 drug-matched diagnoses, D16 no registry exemption; last step of the cohort rule
+- [ ] **Phase 219.2: Methotrexate/rituximab exclusion (drug-matched)** (INSERTED) -- D03 (option C since 2026-12-18: flag only, exclusion off by default via `R2192_EXCLUSION`), D14 drug-matched diagnoses, D16 no registry exemption; last step of the cohort rule when switched on
 - [ ] **Phase 219.3: Death-date rule, 14 days to last treatment encounter** (INSERTED) -- D05: ignore death when last treatment encounter is 14+ days after it; config-switchable, old rule reproducible
 - [ ] **Phase 219.4: ADI 5-digit fallback, population-weighted average** (INSERTED) -- D10 = A: tier-4 ZIP5 ADI from the population-weighted average (Analytic Manual); config-switchable, `median` reproduces delivered values
 - [ ] **Phase 219.5: Brentuximab, nivolumab and pembrolizumab labels and flags** (INSERTED) -- own treatment-type label per drug; `ever_nivolumab` and `ever_pembrolizumab` flags; config-switchable, old `Immunotherapy` behaviour reproducible (LBL-01..LBL-08)
@@ -1320,12 +1320,12 @@ Plans:
 **Plans**: 1 plan (219-01 code complete locally; HiPerGator run of R/219 pending)
 
 ### Phase 219.2: Methotrexate/rituximab exclusion (drug-matched) (INSERTED, Analytic Manual 2.1 exclusion)
-**Goal**: Patients with methotrexate or rituximab exposure (entire record) and no diagnosis listed for that drug leave the HL cohort; brentuximab and a tumor-registry HL diagnosis do not exempt.
+**Goal**: Patients with methotrexate or rituximab exposure (entire record) and no diagnosis listed for that drug are identified; brentuximab and a tumor-registry HL diagnosis do not exempt. Since am_R (2026-12-18, D03 option C) they are flagged, not removed; they leave the HL cohort only with `R2192_EXCLUSION=on`.
 **Depends on**: Phase 219
-**Decisions**: D03 (remove all), D14 (drug-matched pairing), D16 (no registry exemption); working assumption `MTX_RTX_BOTH_DRUGS_RULE = each` (GG to confirm)
+**Decisions**: D03 (remove all on 2026-12-10; changed to flag only on 2026-12-18), D14 (drug-matched pairing), D16 (no registry exemption); working assumption `MTX_RTX_BOTH_DRUGS_RULE = each` (GG to confirm)
 **Success Criteria**:
   1. Exclusion applied once, after the existing cohort steps; `immune_flag` and Gantt column definitions unchanged
-  2. DX-03 permits exactly two reasons to exclude a registry HL patient; DX-04 holds; switch `R2192_EXCLUSION` off reproduces the earlier cohort
+  2. DX-03 permits Final.Decision NHL, plus the MTX/RTX exclusion only with the switch on; DX-04 holds; switch `R2192_EXCLUSION` off (default since am_R) reproduces the earlier cohort
   3. `output/219_2_mtx_rtx_exclusion_<date>.xlsx` with counts under `each` and `any` (HiPerGator: PENDING)
 **Plans**: 1 plan (219.2-01 code complete locally; HiPerGator run pending)
 
