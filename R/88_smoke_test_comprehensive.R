@@ -9059,6 +9059,51 @@ check("Phase 219.5 LBL-07: R/219_5_drug_label_report.R parses; pins R219_5_GANTT
         grepl("R2195_OWN_LABELS", p2195_s, fixed = TRUE))
 cat("[R/88 219.5] Phase 219.5 smoke checks: PASS\n")
 
+# Phase 219.6 stage 1: sizing of uncoded MED_ADMIN administration records (read-only). Output checks SKIP when the pinned
+# workbook / internal list are absent (env R2196_REPORT_XLSX, R2196_INTERNAL_CSV; no "newest file" pick).
+p2196_s <- p213_rd("R/219_6_uncoded_admin_sizing.R")
+p2196_u <- p213_rd("R/utils/utils_uncoded_admin.R")
+check("Phase 219.6: sizing script and helper parse",
+      nzchar(p2196_s) && nzchar(p2196_u) &&
+        !inherits(try(parse(text = p2196_s), silent = TRUE), "try-error") &&
+        !inherits(try(parse(text = p2196_u), silent = TRUE), "try-error"))
+check("Phase 219.6: read-only (one CSV write, under output/internal; no RDS or database write; read-only connection; open and close paired)",
+      nzchar(p2196_s) &&
+        length(gregexpr("write_csv(", p2196_s, fixed = TRUE)[[1]]) == 1L &&
+        grepl("\"output\", \"internal\"", p2196_s, fixed = TRUE) &&
+        !grepl("saveRDS|write[.]csv|write_rds|fwrite|dbWriteTable|dbExecute|dbRemoveTable", p2196_s) &&
+        !grepl("read_only *= *FALSE", p2196_s) &&
+        length(gregexpr("open_pcornet_con(", p2196_s, fixed = TRUE)[[1]]) == 1L &&
+        length(gregexpr("close_pcornet_con(", p2196_s, fixed = TRUE)[[1]]) == 1L)
+check("Phase 219.6: pins R2196_GANTT_CSV / R2196_DETAIL_CSV, the sheet set (A..G, QC), KEY first, completion line",
+      nzchar(p2196_s) && grepl("R2196_GANTT_CSV", p2196_s, fixed = TRUE) && grepl("R2196_DETAIL_CSV", p2196_s, fixed = TRUE) &&
+        all(vapply(c("A_rows_by_partner", "B_by_treatment_type", "C_by_drug", "D_patient_effect", "E_three_drugs",
+                     "F_dose_field", "G_other_tables", "QC"), function(x) grepl(x, p2196_s, fixed = TRUE), logical(1))) &&
+        grepl("sheets <- list(KEY = key,", p2196_s, fixed = TRUE) && grepl("SIZING COMPLETE", p2196_s, fixed = TRUE))
+p2196_x <- Sys.getenv("R2196_REPORT_XLSX", "")
+if (!nzchar(p2196_x) || !file.exists(p2196_x)) {
+  skip_check("Phase 219.6 output: workbook KEY first, sheet set, no count 1-10", "local / R2196_REPORT_XLSX not set or absent")
+} else {
+  p2196_sh <- openxlsx::getSheetNames(p2196_x)
+  check("Phase 219.6 output: KEY leftmost and all sheets present",
+        identical(p2196_sh[1], "KEY") &&
+          all(c("A_rows_by_partner", "B_by_treatment_type", "C_by_drug", "D_patient_effect", "E_three_drugs",
+                "F_dose_field", "G_other_tables", "QC") %in% p2196_sh))
+  p2196_cells <- unlist(lapply(setdiff(p2196_sh, c("KEY", "QC", "F_dose_field")), function(sn)
+    unlist(openxlsx::read.xlsx(p2196_x, sheet = sn, colNames = FALSE, skipEmptyRows = TRUE), use.names = FALSE)))
+  check("Phase 219.6 output: no displayed count of 1-10 in the aggregate workbook",
+        !any(grepl("^[[:space:]]*([1-9]|10)[[:space:]]*$", p2196_cells)))
+}
+p2196_i <- Sys.getenv("R2196_INTERNAL_CSV", "")
+if (!nzchar(p2196_i) || !file.exists(p2196_i)) {
+  skip_check("Phase 219.6 output: internal list under output/internal, one row per patient", "local / R2196_INTERNAL_CSV not set or absent")
+} else {
+  p2196_il <- utils::read.csv(p2196_i, colClasses = "character")
+  check("Phase 219.6 output: internal list is under output/internal and has one row per ID",
+        grepl("output[/\\\\]internal", normalizePath(p2196_i, mustWork = FALSE)) && !anyDuplicated(p2196_il$ID))
+}
+cat("[R/88 219.6] Phase 219.6 smoke checks done\n")
+
 # ==============================================================================
 # SECTION 16: SUMMARY ----
 # ==============================================================================
@@ -9221,6 +9266,7 @@ message("  * IMMUNE-FLAG-199: R/88 validates Phase 199 immune_flag / ever_brentu
 message("  * IMMUNE-FLAG-200: Phase 200 15bc additions — [f-autoimmune] immune_flag implies has_autoimmune_dx; [g] one-directional brentuximab token check; [5a] no RXNORM_CUI guard / get_chemo_hits used; [5b] immuno_ma_codes vitamin exclusion; [5c] J8610 + Q5115/Q5119/Q5123 in chemo_hcpcs with MEDICATION_LOOKUP names")
 message("  * TR-VAL-202: Phase 202 tumor-registry treatment sensitivity — script exists, workbook KEY leftmost, expected sheets (KEY/A_sensitivity/B_date_diff/C_by_source/D_by_year/E_coverage_window/PPV_reverse/QC), renamed tiers + not-captured split present, suppression '<11' applied (Section 15be)")
 message("  * DOB-218.1: R/88 validates Phase 218.1 DOB discrepancy table: script reuses Phase 218/219 helpers; internal workbook sheets, Phase 218 conflict count reproduced, no masked DEMOGRAPHIC value in a flag, aggregate workbook has no 1-10 value (Section 15bj; output checks SKIP locally)")
+message("  * UNCODED-219.6: R/88 validates Phase 219.6 stage 1 sizing script (read-only, pins, sheet set, KEY first; output checks SKIP locally)")
 message("  * INS-222: R/88 validates Phase 222 insurance decision scenarios (D07-D09): scripts parse, classify_payer_tier(_dt) accept amc_lookup/category_recode with unchanged defaults, read-only, sheet set; output checks (KEY first, S0 reproduced, no 1-10 value) SKIP locally")
 message("  * SMOKE-207-01: W-RAD R/207, W-NOTX R/208, W-COMBO assign_lot cross-type merge + R205_LOT_ONLY: structural checks (Section 15bi, 11 checks)")
 

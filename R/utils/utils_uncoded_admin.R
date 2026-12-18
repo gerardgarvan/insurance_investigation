@@ -1,0 +1,163 @@
+# ==============================================================================
+# utils_uncoded_admin.R -- Phase 219.6 stage 1 helpers (read-only sizing of uncoded administration rows)
+# ==============================================================================
+# Pure functions: no I/O, no database. Used by R/219_6_uncoded_admin_sizing.R and tests/testthat/test-219-6-*.R.
+# Pipeline behaviour is NOT changed by anything here. See .planning/phases/219.6-uncoded-admin/219.6-FINDING.md.
+
+UA_STATUS_LEVELS <- c("usable code",
+                      "no code at all",
+                      "code present, type not handled",
+                      "code present, type handled, code not in lists")
+
+#' Classify MED_ADMIN rows by whether the episode builder would match them today.
+#'
+#' Mirrors get_chemo_hits("MED_ADMIN") in R/utils/utils_treatment.R: a row is matched only when
+#'   MEDADMIN_TYPE == "RX" and MEDADMIN_CODE is in the RxNorm list, or
+#'   MEDADMIN_TYPE == "ND" and normalize_ndc(MEDADMIN_CODE) maps through the NDC crosswalk to a listed RxNorm CUI.
+#' Every other combination is unmatched by code.
+#'
+#' @param type,code  character vectors (MEDADMIN_TYPE, MEDADMIN_CODE)
+#' @param rxnorm     character vector of listed RxNorm CUIs (chemo list plus immunotherapy list)
+#' @param ndc_xwalk  named character vector NDC -> RxCUI (may be character(0))
+#' @return character vector, one of UA_STATUS_LEVELS
+ua_code_status <- function(type, code, rxnorm, ndc_xwalk = character(0)) {
+  type <- toupper(trimws(ifelse(is.na(type), "", as.character(type))))
+  code <- trimws(ifelse(is.na(code), "", as.character(code)))
+  has_code <- nzchar(code)
+  rx_ok <- type == "RX" & has_code & code %in% rxnorm
+  nd_ok <- rep(FALSE, length(code))
+  if (length(ndc_xwalk) > 0L) {
+    idx <- type == "ND" & has_code
+    if (any(idx)) {
+      cui <- unname(ndc_xwalk[normalize_ndc(code[idx])])
+      nd_ok[idx] <- !is.na(cui) & cui %in% rxnorm
+    }
+  }
+  out <- rep(UA_STATUS_LEVELS[4], length(code))
+  out[type %in% c("RX", "ND") & has_code & !(rx_ok | nd_ok)] <- UA_STATUS_LEVELS[4]
+  out[has_code & !type %in% c("RX", "ND")] <- UA_STATUS_LEVELS[3]
+  out[!has_code] <- UA_STATUS_LEVELS[2]
+  out[rx_ok | nd_ok] <- UA_STATUS_LEVELS[1]
+  out
+}
+
+#' Treatment type for each canonical drug name, from the pipeline's own tables.
+#'
+#' A drug's type is the DRUG_GROUPINGS type (Chemotherapy or Immunotherapy) of the codes whose
+#' MEDICATION_LOOKUP name equals the drug (majority type if a drug has both). Supportive Care is excluded.
+#' Brentuximab, nivolumab and pembrolizumab take their own label when DRUG_OWN_LABELS_SWITCH is on.
+#' A drug that is in DRUG_NAME_ALIASES but has no listed code takes "Chemotherapy", the type the name tier in
+#' R/26 gives it (get_chemo_hits(return_name_capture = TRUE) is called from the chemotherapy extraction).
+#' @return tibble(canonical, treatment_type, type_basis)
+ua_drug_type_map <- function(drug_groupings = DRUG_GROUPINGS, lookup = MEDICATION_LOOKUP,
+                             aliases = DRUG_NAME_ALIASES, sc_names = SUPPORTIVE_CARE_NAMES,
+                             own_labels = if (DRUG_OWN_LABELS_SWITCH) OWN_DRUG_LABELS else character(0)) {
+  codes <- intersect(names(drug_groupings), names(lookup))
+  tt <- unname(drug_groupings[codes]); nm <- unname(lookup[codes])
+  keep <- tt %in% c("Chemotherapy", "Immunotherapy") & !is.na(nm) & nzchar(nm) & !tolower(trimws(nm)) %in% sc_names
+  from_codes <- tibble::tibble(canonical = nm[keep], treatment_type = tt[keep]) |>
+    dplyr::count(canonical, treatment_type) |>
+    dplyr::group_by(canonical) |>
+    dplyr::slice_max(n, n = 1L, with_ties = FALSE) |>
+    dplyr::ungroup() |>
+    dplyr::transmute(canonical, treatment_type, type_basis = "listed code")
+  alias_only <- setdiff(unique(unname(aliases)), c(from_codes$canonical, sc_names))
+  alias_only <- alias_only[!tolower(alias_only) %in% sc_names]
+  out <- dplyr::bind_rows(
+    from_codes,
+    tibble::tibble(canonical = alias_only, treatment_type = "Chemotherapy",
+                   type_basis = "name tier default (no listed code)"))
+  own <- out$canonical %in% own_labels
+  out$treatment_type[own] <- out$canonical[own]
+  out
+}
+
+#' Name vocabulary (lower-case term -> canonical drug) built only from the pipeline's own tables:
+#' DRUG_NAME_ALIASES keys and values plus MEDICATION_LOOKUP values, for drugs in the type map.
+#' Terms shorter than `min_chars` are dropped (a short term would match inside unrelated words).
+ua_name_vocab <- function(type_map, aliases = DRUG_NAME_ALIASES, lookup = MEDICATION_LOOKUP, min_chars = 5L) {
+  v <- dplyr::bind_rows(
+    tibble::tibble(term = tolower(trimws(names(aliases))), canonical = unname(aliases)),
+    tibble::tibble(term = tolower(trimws(unname(lookup))), canonical = canonicalize_drug_name(unname(lookup))),
+    tibble::tibble(term = tolower(trimws(type_map$canonical)), canonical = type_map$canonical))
+  v <- v[!is.na(v$term) & nchar(v$term) >= min_chars & v$canonical %in% type_map$canonical, , drop = FALSE]
+  v <- v[!duplicated(v$term), , drop = FALSE]
+  v[order(-nchar(v$term)), , drop = FALSE]
+}
+
+#' Resolve raw medication-name strings to a canonical treatment drug.
+#' Step 1 is the pipeline's own exact match (canonicalize_drug_name, as R/26 and get_chemo_hits use it).
+#' Step 2 is a contained-term match, as get_drug_exposure_ids() does with LIKE '%term%', here over the
+#' pipeline's own name vocabulary and with a start-of-word boundary. Longest term wins.
+#' @return character vector, NA when no treatment drug is named
+ua_resolve_names <- function(raw, vocab, type_map) {
+  raw <- as.character(raw)
+  u <- unique(raw[!is.na(raw)])
+  low <- tolower(trimws(u))
+  res <- rep(NA_character_, length(u))
+  exact <- canonicalize_drug_name(low)
+  hit_exact <- !is.na(exact) & exact != low & exact %in% type_map$canonical
+  res[hit_exact] <- exact[hit_exact]
+  esc <- function(s) gsub("([.|()^{}+$*?]|\\[|\\]|\\\\)", "\\\\\\1", s)
+  for (i in seq_len(nrow(vocab))) {
+    todo <- is.na(res)
+    if (!any(todo)) break
+    m <- todo & grepl(paste0("(^|[^a-z0-9])", esc(vocab$term[i])), low)
+    res[m] <- vocab$canonical[i]
+  }
+  res[match(raw, u)]
+}
+
+#' Is each uncoded row's (patient, drug, date) already in the detail file?
+#' @param rows    data.frame(ID, canonical, date)
+#' @param detail  data.frame(ID, canonical, date): one row per patient x drug x date already captured
+#' @param window  0 = same day; 1 = within +/- 1 day
+#' @return logical vector, same length as rows
+ua_already_captured <- function(rows, detail, window = 0L) {
+  if (nrow(rows) == 0L) return(logical(0))
+  if (nrow(detail) == 0L) return(rep(FALSE, nrow(rows)))
+  d <- detail[!is.na(detail$date) & !is.na(detail$canonical), , drop = FALSE]
+  d <- d[!duplicated(paste(d$ID, d$canonical, as.integer(d$date), sep = "\r")), , drop = FALSE]
+  keys <- unlist(lapply(seq.int(-window, window), function(o)
+    paste(d$ID, d$canonical, as.integer(d$date) + o, sep = "\r")), use.names = FALSE)
+  paste(rows$ID, rows$canonical, as.integer(rows$date), sep = "\r") %in% keys
+}
+
+#' Band for a date shift in days (positive = the shift is in the direction of interest).
+ua_shift_band <- function(days) {
+  cut(days, breaks = c(-Inf, 0, 29, 180, Inf), labels = c("none", "under 30 days", "30 to 180 days", "over 180 days"))
+}
+
+#' Patient-level effect of new dose-dates on the current treatment picture.
+#' @param new_dd data.frame(ID, canonical, treatment_type, date): NEW dose-dates only (distinct)
+#' @param cur    data.frame(ID, canonical, treatment_type, date): current treatment detail rows (cohort)
+#' @param all_ids character: cohort patient IDs
+#' @return tibble, one row per patient in new_dd, with the flags behind sheet D
+ua_patient_effect <- function(new_dd, cur, all_ids) {
+  if (nrow(new_dd) == 0L)
+    return(tibble::tibble(ID = character(0), n_new_dose_dates = integer(0), new_first = as.Date(character(0)),
+                          new_last = as.Date(character(0)), cur_first = as.Date(character(0)),
+                          cur_last = as.Date(character(0)), currently_untreated = logical(0),
+                          gains_new_type = logical(0), gains_new_drug_in_type = logical(0),
+                          first_earlier_days = integer(0), last_later_days = integer(0)))
+  cur_pt <- cur |> dplyr::group_by(ID) |>
+    dplyr::summarise(cur_first = min(date, na.rm = TRUE), cur_last = max(date, na.rm = TRUE), .groups = "drop")
+  new_pt <- new_dd |> dplyr::group_by(ID) |>
+    dplyr::summarise(n_new_dose_dates = dplyr::n(), new_first = min(date), new_last = max(date), .groups = "drop")
+  out <- dplyr::left_join(new_pt, cur_pt, by = "ID")
+  out$currently_untreated <- is.na(out$cur_first)
+  has_type <- paste(new_dd$ID, new_dd$treatment_type) %in% paste(cur$ID, cur$treatment_type)
+  has_drug <- paste(new_dd$ID, new_dd$canonical) %in% paste(cur$ID, cur$canonical)
+  tmp <- tibble::tibble(ID = new_dd$ID,
+                        new_type = !has_type,
+                        new_drug_in_type = has_type & !has_drug)
+  tmp <- tmp |> dplyr::group_by(ID) |>
+    dplyr::summarise(gains_new_type = any(new_type), gains_new_drug_in_type = any(new_drug_in_type), .groups = "drop")
+  out <- dplyr::left_join(out, tmp, by = "ID")
+  treated <- !out$currently_untreated
+  out$gains_new_type <- treated & out$gains_new_type
+  out$gains_new_drug_in_type <- treated & !out$gains_new_type & out$gains_new_drug_in_type
+  out$first_earlier_days <- ifelse(treated & out$new_first < out$cur_first, as.integer(out$cur_first - out$new_first), NA_integer_)
+  out$last_later_days    <- ifelse(treated & out$new_last  > out$cur_last,  as.integer(out$new_last  - out$cur_last),  NA_integer_)
+  out
+}
