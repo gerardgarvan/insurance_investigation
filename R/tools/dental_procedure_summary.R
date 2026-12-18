@@ -123,7 +123,7 @@ msg("cohort: ", fmt(length(cohort)), " patients; with radiation or proton therap
 
 # ---- Database ----------------------------------------------------------------
 con <- dbConnect(duckdb::duckdb(), DB_PATH, read_only = TRUE)
-on.exit(try(dbDisconnect(con, shutdown = TRUE), silent = TRUE), add = TRUE)
+# No on.exit() here: in a sourced script it fires as soon as the line finishes and closes the connection.
 flds <- dbListFields(con, "PROCEDURES")
 need <- c("ID", "PX", "PX_TYPE", "PX_DATE"); miss <- setdiff(need, flds)
 if (length(miss)) stop("PROCEDURES is missing column(s): ", paste(miss, collapse = ", "),
