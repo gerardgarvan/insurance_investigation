@@ -331,7 +331,7 @@ chemo_regimens <- chemo_regimens %>%
 
 message("\n--- Regimen Detection (Phase 205: assign_regimen) ---")
 # Build date-level input from episode_detail: one row per drug-date combination. REGL-04.
-# Include both Chemotherapy and Immunotherapy rows (BV, nivolumab are immuno-chemo combos).
+# Include Chemotherapy, Immunotherapy and the own-label types (REGIMEN_SYSTEMIC_TYPES: Brentuximab Vedotin, Nivolumab, Pembrolizumab; Phase 219.5) -- BV, nivolumab are immuno-chemo combos.
 # episode_detail columns: patient_id, treatment_type, treatment_date, drug_name,
 #                         episode_number, episode_start, episode_stop.
 date_level_drugs <- episode_detail %>%

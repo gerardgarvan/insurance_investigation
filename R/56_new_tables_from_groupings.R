@@ -264,7 +264,8 @@ episode_codes_pre <- episode_dx %>%
 # Phase 98: Replace DRUG_GROUPINGS named vector with keyed join (D-01)
 episode_codes_dt <- copy(ensure_dt(episode_codes_pre, name = "episode_codes", script_name = "R/56"))
 drug_lookup <- get_lookup_dt("DRUG_GROUPINGS")
-episode_codes_dt[drug_lookup, on = .(treatment_code = code), dg_category := i.drug_group]
+# Phase 219.5: DRUG_GROUPINGS carries the own labels for brentuximab/nivolumab/pembrolizumab; this table groups them with Immunotherapy as before.
+episode_codes_dt[drug_lookup, on = .(treatment_code = code), dg_category := revert_own_labels(i.drug_group)]
 episode_codes_dt[, category := fifelse(!is.na(dg_category), dg_category, treatment_type)]
 episode_codes_dt[, dg_category := NULL]
 episode_codes <- to_tibble_safe(episode_codes_dt, name = "episode_codes", script_name = "R/56")
@@ -556,7 +557,7 @@ message("--- Building Table 2: Encounter Treatment Summary ---")
 
 # Filter triggering_codes to only valid reference codes or Immunotherapy codes (Phase 87)
 # Build set of Immunotherapy codes from DRUG_GROUPINGS for string-level filtering
-immuno_code_set <- names(DRUG_GROUPINGS)[DRUG_GROUPINGS == "Immunotherapy"]
+immuno_code_set <- names(DRUG_GROUPINGS)[DRUG_GROUPINGS %in% c("Immunotherapy", OWN_DRUG_LABELS)]   # Phase 219.5: own labels are immunotherapy here
 
 n_t2_before <- nrow(episode_dx %>% filter(!is.na(cancer_codes)))
 

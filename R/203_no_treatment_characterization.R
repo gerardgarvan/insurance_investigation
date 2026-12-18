@@ -119,7 +119,10 @@ for (nm in names(pin_info))
 # SECTION 2: LOAD COHORT + GANTT; SPLIT POPULATIONS ----
 # ==============================================================================
 
-TX_TYPES <- c("Chemotherapy", "Immunotherapy", "Radiation", "SCT", "Proton Therapy")
+# Phase 219.5 (am_N): brentuximab, nivolumab and pembrolizumab episodes carry their own Gantt labels;
+# a patient whose only treatment is one of these drugs is treated (the labels are listed whether or
+# not the switch is on, so the same script reads a Gantt file from either setting).
+TX_TYPES <- c("Chemotherapy", "Immunotherapy", "Radiation", "SCT", "Proton Therapy", OWN_DRUG_LABELS)
 EXPECTED_NO_TX   <- 4283L
 EXPECTED_TREATED <- 4896L
 POP_TOLERANCE    <- 50L
@@ -649,7 +652,7 @@ sheet_KEY <- tibble(
     as.character(pin_cohort$pinned), as.character(pin_gantt$pinned),
     as.character(pin_r169$pinned), as.character(pin_trflags$pinned),
     as.character(pin_far$pinned),
-    "cohort patients with no Gantt treatment_type in Chemotherapy, Immunotherapy, Radiation, SCT, Proton Therapy",
+    "cohort patients with no Gantt treatment_type in Chemotherapy, Immunotherapy, Radiation, SCT, Proton Therapy, Brentuximab Vedotin, Nivolumab, Pembrolizumab",
     "cohort patients with >= 1 Gantt episode of those types",
     paste0("registry first-course treatment (UFH + ORL, types ", paste(TR_NOTX_TYPES, collapse = "/"),
            ") documented while the pipeline captured none; function build_tr_treatment_flags() in R/utils/utils_cancer.R"),

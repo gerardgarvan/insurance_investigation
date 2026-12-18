@@ -1360,7 +1360,7 @@ Plans:
   3. BV+AVD / Nivo+AVD detection and `abvd_episode` / `avd_episode` / `ever_abvd` / `ever_avd` give identical values before and after
   4. `output/219_5_drug_label_report_<date>.xlsx` with old-vs-new type crosswalk and `ever_*` counts (HiPerGator: PENDING)
   5. R/88 block; AM insertion for the "Brentux and Nivolumab" domain
-**Plans**: 3 plans created (219.5-01, 219.5-02, 219.5-03; 2026-12-16 to 2026-12-17). Local parse checks and unit tests PASS. HiPerGator run PENDING: re-run R/142 (36-col gantt), R/219_5_drug_label_report.R, R/88.
+**Plans**: 3 plans created (219.5-01, 219.5-02, 219.5-03; 2026-12-16 to 2026-12-17). Local parse checks and unit tests PASS. HiPerGator run PENDING: re-run R/142 (36-col gantt), R/219_5_drug_label_report.R, R/88. am_N 2026-12-18 (local complete): J9268 restored to Chemotherapy / Pentostatin; per-drug episode streams; R/206 36-column fix; consumers fixed; report rewritten. HiPerGator steps in 219.5-03-SUMMARY.md. Note: the report is console-only (success criterion 4 mentions an xlsx; not built).
 
 ### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
 **Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.

@@ -197,7 +197,8 @@ load_last_treatment_dates <- function(detail = NULL,
                                       detail_rds = get0("DEATH_RULE_DETAIL_RDS", ifnotfound = NA_character_),
                                       types = get0("DEATH_RULE_TREATMENT_TYPES",
                                                    ifnotfound = c("Chemotherapy", "Immunotherapy", "Radiation",
-                                                                  "Proton Therapy", "SCT")),
+                                                                  "Proton Therapy", "SCT",
+                                                                  "Brentuximab Vedotin", "Nivolumab", "Pembrolizumab")),
                                       cutoff = NULL) {
   if (is.null(detail)) {
     if (is.na(detail_rds) || !file.exists(detail_rds))

@@ -791,45 +791,56 @@ EPISODE_COUNT_BASELINE <- NULL
 episodes_list <- list()
 detail_list <- list()
 
-for (type in TREATMENT_TYPES) {
+for (type_extract in TREATMENT_TYPES) {
   # Use new extract_dates_with_codes() instead of extract_all_dates()
   # Returns 3 columns: ID, treatment_date, triggering_code
-  dates_df <- extract_dates_with_codes(type)
+  dates_df_extract <- extract_dates_with_codes(type_extract)
 
-  # Calculate per-episode detail (now includes triggering_codes aggregation)
-  episodes_df <- calculate_episodes_detailed(dates_df)
+  # Phase 219.5 (am_N): the Immunotherapy extractor's rows are split into one stream per own
+  # label (Brentuximab Vedotin, Nivolumab, Pembrolizumab) BEFORE episodes are formed, so a
+  # patient's nivolumab and brentuximab dates never share an episode and each drug's rows keep
+  # their own label. Row count is unchanged (a row goes to exactly one stream). With the switch
+  # off, or for any other type, this is a single stream named type_extract (old behaviour).
+  dates_streams <- split_dates_by_own_label(dates_df_extract, type_extract)
 
-  # Phase 76: Guard against unexpected episode count drop after TR removal
-  # Percentage-based threshold (>20%) prevents silent data loss from source changes.
-  # Baseline will be populated after first post-TR-removal run.
-  # If assertion fires, investigate whether upstream cohort changes or source
-  # modifications caused the drop — do NOT simply increase the threshold.
-  if (exists("EPISODE_COUNT_BASELINE") && !is.null(EPISODE_COUNT_BASELINE[[type]])) {
-    expected <- EPISODE_COUNT_BASELINE[[type]]
-    actual <- nrow(episodes_df)
-    pct_delta <- abs(actual - expected) / expected * 100
-    checkmate::assert_true(
-      pct_delta <= 20,
-      .var.name = glue(
-        "[R/26] {type} episode count delta {round(pct_delta, 1)}% exceeds 20% threshold ",
-        "(expected ~{expected}, got {actual})"
+  for (type in names(dates_streams)) {
+    dates_df <- dates_streams[[type]]
+
+    # Calculate per-episode detail (now includes triggering_codes aggregation)
+    episodes_df <- calculate_episodes_detailed(dates_df)
+
+    # Phase 76: Guard against unexpected episode count drop after TR removal
+    # Percentage-based threshold (>20%) prevents silent data loss from source changes.
+    # Baseline will be populated after first post-TR-removal run.
+    # If assertion fires, investigate whether upstream cohort changes or source
+    # modifications caused the drop — do NOT simply increase the threshold.
+    if (exists("EPISODE_COUNT_BASELINE") && !is.null(EPISODE_COUNT_BASELINE[[type]])) {
+      expected <- EPISODE_COUNT_BASELINE[[type]]
+      actual <- nrow(episodes_df)
+      pct_delta <- abs(actual - expected) / expected * 100
+      checkmate::assert_true(
+        pct_delta <= 20,
+        .var.name = glue(
+          "[R/26] {type} episode count delta {round(pct_delta, 1)}% exceeds 20% threshold ",
+          "(expected ~{expected}, got {actual})"
+        )
       )
-    )
+    }
+
+    # Add treatment type column
+    episodes_df <- episodes_df %>%
+      mutate(treatment_type = type)
+
+    # Log summary stats
+    log_episode_stats(episodes_df, type)
+
+    episodes_list[[type]] <- episodes_df
+
+    # Build detail-level data: one row per (patient, date, code) with episode context
+    detail_df <- annotate_detail_with_episodes(dates_df, episodes_df) %>%
+      mutate(treatment_type = type)
+    detail_list[[type]] <- detail_df
   }
-
-  # Add treatment type column
-  episodes_df <- episodes_df %>%
-    mutate(treatment_type = type)
-
-  # Log summary stats
-  log_episode_stats(episodes_df, type)
-
-  episodes_list[[type]] <- episodes_df
-
-  # Build detail-level data: one row per (patient, date, code) with episode context
-  detail_df <- annotate_detail_with_episodes(dates_df, episodes_df) %>%
-    mutate(treatment_type = type)
-  detail_list[[type]] <- detail_df
 }
 
 # Combine all types into single dataset — triggering_codes, source_hints, and encounter_ids flow through bind_rows automatically
@@ -964,18 +975,18 @@ warn_date_range(all_detail, "episode_stop",
                 as.Date("1990-01-01"), as.Date("2030-12-31"),
                 script_name = "R/26")
 
-# Phase 219.5-04: Relabel BV/Nivo/Pembro rows from "Immunotherapy" to specific drug type.
-# Keep all_detail_for_loop with original types — the 180-day loop below filters by type
-# and must see "Immunotherapy" (not relabeled labels) to include these rows.
-all_detail_for_loop <- all_detail
+# Phase 219.5 (am_N): own labels were assigned per stream in the loop above, at row level, so
+# detail and episodes already carry them and no episode-level relabelling is done (an
+# episode-level relabel cannot handle an episode that holds more than one of the three drugs).
+# all_detail_for_loop maps the own labels back to "Immunotherapy" so the 180-day loop below,
+# which filters by the five extraction types and re-splits by label itself, sees every row.
+all_detail_for_loop <- all_detail %>%
+  dplyr::mutate(treatment_type = revert_own_labels(treatment_type))
 if (DRUG_OWN_LABELS_SWITCH) {
-  all_detail <- all_detail %>%
-    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_code, drug_name))
-  all_episodes <- all_episodes %>%
-    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_codes, drug_names))
-  n_relabeled_det <- sum(all_detail$treatment_type %in%
-                           c(BRENTUXIMAB_LABEL, NIVOLUMAB_LABEL, PEMBROLIZUMAB_LABEL))
-  message(glue("[R/26 219.5] Own-label relabeling: {n_relabeled_det} detail rows relabeled"))
+  n_relabeled_det <- sum(all_detail$treatment_type %in% OWN_DRUG_LABELS)
+  message(glue("[R/26 219.5] Own-label streams (90-day): {n_relabeled_det} detail rows"))
+  stopifnot("own-label split changed the detail row count" =
+              nrow(all_detail) == nrow(all_detail_for_loop))
 }
 
 # Save RDS artifacts (now with drug name columns)
@@ -1024,40 +1035,48 @@ OUTPUT_DETAIL_RDS_180 <- file.path(CONFIG$cache$outputs_dir, "treatment_episode_
 episodes_list_180 <- list()
 detail_list_180   <- list()
 
-for (type in TREATMENT_TYPES) {
+for (type_extract in TREATMENT_TYPES) {
   # Subset all_detail to this treatment type, carrying drug_name.
   # source_hint is synthesized from treatment_type here because
   # annotate_detail_with_episodes() drops extra columns, so source_hint
   # does not survive into all_detail even though it existed in the per-type
   # dates_df frames used by the 90-day loop. Any non-NA string satisfies
   # calculate_episodes_detailed()'s summarise() reference to source_hint.
-  dates_df_180 <- all_detail_for_loop %>%   # unrelabeled: keeps original "Immunotherapy" for type filter
-    filter(treatment_type == type) %>%
-    select(ID = patient_id, treatment_date, triggering_code, ENCOUNTERID, drug_name) %>%
-    mutate(source_hint = type)
+  dates_df_180_all <- all_detail_for_loop %>%   # own labels mapped back to "Immunotherapy"
+    filter(treatment_type == type_extract) %>%
+    select(ID = patient_id, treatment_date, triggering_code, ENCOUNTERID, drug_name)
 
-  episodes_df_180 <- calculate_episodes_detailed(dates_df_180, gap_threshold = 180L) %>%
-    mutate(treatment_type = type)
+  # Phase 219.5 (am_N): same per-drug stream split as the 90-day loop (code tier, so both loops
+  # assign a row to the same stream). Identity for other types and with the switch off.
+  dates_streams_180 <- split_dates_by_own_label(dates_df_180_all, type_extract)
 
-  episodes_list_180[[type]] <- episodes_df_180
+  for (type in names(dates_streams_180)) {
+    dates_df_180 <- dates_streams_180[[type]] %>%
+      mutate(source_hint = type)
 
-  # annotate_detail_with_episodes() uses dates_df for its join keys; drug_name is
-  # NOT returned by that function automatically, so we join it back from dates_df_180
-  # using the unique (ID, treatment_date, triggering_code, ENCOUNTERID) key —
-  # which is fan-out-safe because dates_df_180 already has one drug_name per row.
-  annotated_180  <- annotate_detail_with_episodes(dates_df_180, episodes_df_180, gap_threshold = 180L)
-  n_before_join  <- nrow(annotated_180)
+    episodes_df_180 <- calculate_episodes_detailed(dates_df_180, gap_threshold = 180L) %>%
+      mutate(treatment_type = type)
 
-  detail_df_180 <- annotated_180 %>%
-    mutate(treatment_type = type) %>%
-    left_join(
-      dates_df_180 %>% select(ID, treatment_date, triggering_code, ENCOUNTERID, drug_name),
-      by = c("patient_id" = "ID", "treatment_date", "triggering_code", "ENCOUNTERID")
-    )
+    episodes_list_180[[type]] <- episodes_df_180
 
-  stopifnot("drug_name join fanned out" = nrow(detail_df_180) == n_before_join)
+    # annotate_detail_with_episodes() uses dates_df for its join keys; drug_name is
+    # NOT returned by that function automatically, so we join it back from dates_df_180
+    # using the unique (ID, treatment_date, triggering_code, ENCOUNTERID) key —
+    # which is fan-out-safe because dates_df_180 already has one drug_name per row.
+    annotated_180  <- annotate_detail_with_episodes(dates_df_180, episodes_df_180, gap_threshold = 180L)
+    n_before_join  <- nrow(annotated_180)
 
-  detail_list_180[[type]] <- detail_df_180
+    detail_df_180 <- annotated_180 %>%
+      mutate(treatment_type = type) %>%
+      left_join(
+        dates_df_180 %>% select(ID, treatment_date, triggering_code, ENCOUNTERID, drug_name),
+        by = c("patient_id" = "ID", "treatment_date", "triggering_code", "ENCOUNTERID")
+      )
+
+    stopifnot("drug_name join fanned out" = nrow(detail_df_180) == n_before_join)
+
+    detail_list_180[[type]] <- detail_df_180
+  }
 }
 
 all_episodes_180 <- bind_rows(episodes_list_180) %>%
@@ -1092,15 +1111,13 @@ all_detail_180 <- bind_rows(detail_list_180) %>%
     episode_number, episode_start, episode_stop, historical_flag
   )
 
-# Phase 219.5-04: Relabel 180-day data before saving RDS (same helper as 90-day above)
+# Phase 219.5 (am_N): the 180-day streams were split per own label in the loop above; no
+# episode-level relabelling here (see the 90-day block).
 if (DRUG_OWN_LABELS_SWITCH) {
-  all_detail_180 <- all_detail_180 %>%
-    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_code, drug_name))
-  all_episodes_180 <- all_episodes_180 %>%
-    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_codes, drug_names))
-  n_relabeled_180 <- sum(all_detail_180$treatment_type %in%
-                           c(BRENTUXIMAB_LABEL, NIVOLUMAB_LABEL, PEMBROLIZUMAB_LABEL))
-  message(glue("[R/26 219.5] 180-day relabeling: {n_relabeled_180} detail rows relabeled"))
+  n_relabeled_180 <- sum(all_detail_180$treatment_type %in% OWN_DRUG_LABELS)
+  message(glue("[R/26 219.5] Own-label streams (180-day): {n_relabeled_180} detail rows"))
+  n_imm_total_180 <- sum(all_detail_180$treatment_type %in% c("Immunotherapy", OWN_DRUG_LABELS))
+  message(glue("[R/26 219.5] 180-day Immunotherapy family detail rows (Immunotherapy + 3 labels): {n_imm_total_180}"))
 }
 
 saveRDS(all_episodes_180, OUTPUT_RDS_180)
@@ -1114,7 +1131,13 @@ message(glue("180-day detail RDS saved: {OUTPUT_DETAIL_RDS_180} ({nrow(all_detai
 
 message("\n--- Writing per-type CSV files ---")
 
-for (type in TREATMENT_TYPES) {
+# Phase 219.5 (am_N): per-type outputs cover the five extraction types plus each own-label stream
+# that has rows, so no relabelled row falls out of a CSV or workbook sheet. immunotherapy_*.csv now
+# holds the other immunotherapy drugs only; brentuximab_vedotin_*.csv, nivolumab_*.csv and
+# pembrolizumab_*.csv hold the three drugs (episode numbers are unique within each file).
+R26_OUTPUT_TYPES <- c(TREATMENT_TYPES, intersect(OWN_LABELS_ACTIVE, names(episodes_list)))
+
+for (type in R26_OUTPUT_TYPES) {
   # Get updated data from all_episodes (which now has drug_names)
   type_data <- all_episodes %>% filter(treatment_type == type)
   csv_name <- paste0(tolower(gsub(" ", "_", type)), "_episodes.csv")
@@ -1138,7 +1161,7 @@ for (type in TREATMENT_TYPES) {
 
 message("\n--- Writing per-type detail CSV files ---")
 
-for (type in TREATMENT_TYPES) {
+for (type in R26_OUTPUT_TYPES) {
   # Get updated data from all_detail (which now has drug_name)
   type_detail <- all_detail %>% filter(treatment_type == type)
   csv_name <- paste0(tolower(gsub(" ", "_", type)), "_episode_detail.csv")
@@ -1200,8 +1223,8 @@ wb$add_font(
 )
 
 # Data rows (5-8): one per treatment type
-for (i in seq_along(TREATMENT_TYPES)) {
-  type <- TREATMENT_TYPES[i]
+for (i in seq_along(R26_OUTPUT_TYPES)) {
+  type <- R26_OUTPUT_TYPES[i]
   type_data <- episodes_list[[type]]
   row_num <- 4 + i
 
@@ -1263,7 +1286,7 @@ wb$set_col_widths(sheet = "Summary", cols = 1:8, widths = c(20, 12, 12, 18, 14, 
 
 
 # ---------- SHEETS 2-5: PER-TYPE DETAIL SHEETS ----------
-for (type in TREATMENT_TYPES) {
+for (type in R26_OUTPUT_TYPES) {
   # Get updated data from all_episodes (which now has drug_names)
   type_data <- all_episodes %>% filter(treatment_type == type)
   sheet_name <- as.character(glue("{type} Episodes"))
@@ -1422,7 +1445,7 @@ wb$set_col_widths(sheet = "Historical Summary", cols = 1:5, widths = c(20, 12, 1
 
 
 # ---------- SHEETS 7-10: PER-TYPE DETAIL SHEETS (one row per date+code) ----------
-for (type in TREATMENT_TYPES) {
+for (type in R26_OUTPUT_TYPES) {
   # Get updated data from all_detail (which now has drug_name)
   type_detail <- all_detail %>% filter(treatment_type == type)
   sheet_name <- as.character(glue("{type} Detail"))

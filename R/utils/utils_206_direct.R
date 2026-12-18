@@ -51,3 +51,44 @@ direct_mode_checks <- function(d, schema, expected_hl, flags = NULL) {
     no_supportive_only_plus = length(direct_supportive_plus_rows(d$abvd_class, d$drug_names, d$treatment_type)) == 0L
   )
 }
+
+# ---- Phase 219.5 (am_N): schema from R/142, patient-level flag carry -------------------------
+# EPISODES_SCHEMA lives in R/142 (a script that cannot be sourced from R/206). Read the
+# `EPISODES_SCHEMA <- c(...)` assignment out of that file by parsing it, so every column count and
+# name in R/206 comes from the one definition and never from a literal. Only the `c(...)` of string
+# constants is evaluated.
+episodes_schema_from_r142 <- function(path = here::here("R", "142_gantt_180_export.R")) {
+  if (!file.exists(path)) stop("R/142 not found: ", path, call. = FALSE)
+  for (e in parse(path, keep.source = FALSE)) {
+    if (is.call(e) && identical(e[[1]], as.name("<-")) && identical(e[[2]], as.name("EPISODES_SCHEMA"))) {
+      v <- eval(e[[3]], envir = baseenv())
+      if (!is.character(v) || anyDuplicated(v)) stop("EPISODES_SCHEMA in R/142 is not a unique character vector", call. = FALSE)
+      return(v)
+    }
+  }
+  stop("EPISODES_SCHEMA not found in ", path, call. = FALSE)
+}
+
+# Prefix of a schema up to and including column `last_col` (e.g. the 32- and 34-column schemas
+# of earlier phases are prefixes of the current one).
+schema_prefix <- function(schema, last_col) {
+  i <- match(last_col, schema)
+  if (is.na(i)) stop("column not in schema: ", last_col, call. = FALSE)
+  schema[seq_len(i)]
+}
+
+# Carry patient-level columns from `live` onto `out` by patient_id. Stops if a column is missing
+# in `live`, varies within a patient, or a patient of `out` is absent from `live`. Messages carry
+# counts only (never IDs).
+carry_patient_flags <- function(out, live, cols) {
+  for (cn in cols) {
+    if (!cn %in% names(live)) stop("live file lacks column ", cn, call. = FALSE)
+    n_vals <- tapply(live[[cn]], live$patient_id, function(x) length(unique(x)))
+    if (any(n_vals != 1L)) stop(cn, " varies within patient in the live file", call. = FALSE)
+    idx <- match(out$patient_id, live$patient_id)
+    n_missing <- length(unique(out$patient_id[is.na(idx)]))
+    if (n_missing > 0L) stop(n_missing, " patients of the base file are absent from the live file (", cn, ")", call. = FALSE)
+    out[[cn]] <- live[[cn]][idx]
+  }
+  out
+}

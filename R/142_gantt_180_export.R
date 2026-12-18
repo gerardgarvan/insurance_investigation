@@ -19,7 +19,7 @@
 #   - output/tables/cancer_summary.csv              (Phase 115: 7-day confirmed data)
 #
 # Outputs:
-#   - output/gantt_episodes_180.csv  (34 columns; Phase 201b adds abvd_class / ever_abvd_plus at cols 31-32; Phase 210 adds avd_episode / ever_avd at cols 33-34; cols 1-32 unchanged)
+#   - output/gantt_episodes_180.csv  (36 columns = length(EPISODES_SCHEMA); Phase 201b adds abvd_class / ever_abvd_plus at cols 31-32; Phase 210 adds avd_episode / ever_avd at cols 33-34; Phase 219.5 appends ever_nivolumab / ever_pembrolizumab at cols 35-36; cols 1-34 unchanged)
 #   - output/gantt_episodes_180_flag_dictionary.csv (aggregate-only flag dictionary + QC row)
 #   - output/gantt_detail_180.csv    (14 columns, same schema as gantt_detail.csv)
 #
@@ -310,20 +310,26 @@ detail_export <- detail %>%
 
 message(glue("  Built detail_export: {format(nrow(detail_export), big.mark = ',')} rows, {ncol(detail_export)} columns"))
 
-# Phase 219.5-04: Relabel BV/Nivo/Pembro rows from "Immunotherapy" to specific drug type.
-# apply_own_drug_type() is a no-op when DRUG_OWN_LABELS_SWITCH is off (switch-off regression safe).
-# R/26 applies the same helper before writing its RDS files; this call is a safety net for
-# cases where R/26 output pre-dates Phase 219.5-04 (e.g., stale RDS on HiPerGator).
+# Phase 219.5 (am_N): own-label check. R/26 now forms one episode stream per own label (BV, nivolumab,
+# pembrolizumab) and writes the labels into the 180-day RDS files, so nothing is relabelled here.
+# An episode-level relabel is not possible (an episode can hold more than one of the three drugs).
+# If a detail row still carries "Immunotherapy" with a BV/nivolumab/pembrolizumab code, the RDS
+# pre-dates this change: stop and rerun R/26 instead of writing a mislabelled file.
 if (DRUG_OWN_LABELS_SWITCH) {
-  detail_export <- detail_export %>%
-    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_code, drug_name))
-  episodes_export <- episodes_export %>%
-    dplyr::mutate(treatment_type = apply_own_drug_type(treatment_type, triggering_codes, drug_names))
+  n_unlabelled <- sum(
+    apply_own_drug_type(detail_export$treatment_type, detail_export$triggering_code) !=   # code tier, as in R/26's streams
+      detail_export$treatment_type, na.rm = TRUE)
+  if (n_unlabelled > 0L) {
+    stop(sprintf(paste0("[R/142 219.5] %s detail rows carry Immunotherapy with a brentuximab/nivolumab/",
+                        "pembrolizumab code: the 180-day RDS pre-dates Phase 219.5. Rerun R/26 first."),
+                 if (n_unlabelled >= 11L) as.character(n_unlabelled) else "<11"))
+  }
+  .fmt11 <- function(x) if (x >= 1L && x <= 10L) "<11" else as.character(x)
   message(sprintf(
-    "[R/142 219.5] Relabeled: BV=%d, Nivo=%d, Pembro=%d episodes",
-    sum(episodes_export$treatment_type == BRENTUXIMAB_LABEL, na.rm = TRUE),
-    sum(episodes_export$treatment_type == NIVOLUMAB_LABEL,   na.rm = TRUE),
-    sum(episodes_export$treatment_type == PEMBROLIZUMAB_LABEL, na.rm = TRUE)
+    "[R/142 219.5] Own-label episodes: BV=%s, Nivo=%s, Pembro=%s",
+    .fmt11(sum(episodes_export$treatment_type == BRENTUXIMAB_LABEL,   na.rm = TRUE)),
+    .fmt11(sum(episodes_export$treatment_type == NIVOLUMAB_LABEL,     na.rm = TRUE)),
+    .fmt11(sum(episodes_export$treatment_type == PEMBROLIZUMAB_LABEL, na.rm = TRUE))
   ))
 }
 

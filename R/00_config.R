@@ -910,12 +910,18 @@ BRENTUXIMAB_LABEL   <- "Brentuximab Vedotin"   # unchanged from BRENTUXIMAB_DRUG
 NIVOLUMAB_LABEL     <- "Nivolumab"
 PEMBROLIZUMAB_LABEL <- "Pembrolizumab"
 
+# The three own labels, and the subset in force for the current switch setting.
+OWN_DRUG_LABELS   <- c(BRENTUXIMAB_LABEL, NIVOLUMAB_LABEL, PEMBROLIZUMAB_LABEL)
+OWN_LABELS_ACTIVE <- if (DRUG_OWN_LABELS_SWITCH) OWN_DRUG_LABELS else character(0)
+
 # Phase 219.5 — per-drug code sets (RxNorm CUIs and HCPCS)
 # J9042 (Brentuximab) and J9299 (Nivolumab) are absent from the DRUG_GROUPINGS code-to-type map
 # (which drives drug_group in R/28, not treatment_type). Their treatment_type is set to
 # "Immunotherapy" by R/26's detection loop, then relabeled by apply_own_drug_type() downstream.
-# J9268/J9271 (Pembrolizumab) are in DRUG_GROUPINGS for drug_group classification only.
-# All four HCPCS codes stay in immunotherapy_hcpcs unconditionally for detection parity.
+# J9271 (Pembrolizumab) is in DRUG_GROUPINGS for drug_group classification only.
+# J9042/J9271/J9299 stay in immunotherapy_hcpcs unconditionally for detection parity.
+# J9268 is PENTOSTATIN (chemotherapy), not pembrolizumab. It was moved to immunotherapy by
+# mistake in commit 896bf4b (2026-06-03) and restored to Chemotherapy in Phase 219.5 (GG 2026-12-18).
 BV_RXNORM_CUIS    <- c("1147320", "1147323", "1147324", "1147327")
 BV_HCPCS          <- c("J9042")
 
@@ -926,7 +932,7 @@ NIVO_RXNORM_CUIS  <- c("1597876",
 NIVO_HCPCS        <- c("J9299")
 
 PEMBRO_RXNORM_CUIS <- c("1657749", "1657750", "1657751")
-PEMBRO_HCPCS       <- c("J9268", "J9271")
+PEMBRO_HCPCS       <- c("J9271")   # J9268 is pentostatin, not pembrolizumab (GG 2026-12-18)
 
 # IMMUNE_DRUG_DEFS: Phase 199 full-history drug exposure (D-02b, 2026-11-12).
 # immune_flag / ever_brentuximab use drug exposure from the patient's ENTIRE record:
@@ -2075,13 +2081,17 @@ DEATH_CAUSE_MAP <- c(
 #
 # Source: data/reference/all_codes_resolved_next_tables_v2.1.xlsx
 # Extracted: Phase 77 (2026-06-02)
-# Categories: Chemotherapy (183 codes), Radiation (15 codes), SCT (41 codes),
-#            Immunotherapy (49 codes), Supportive Care (171 codes)
-# Total: 454 treatment code mappings
+# Category counts as of Phase 219.5 (counted in R, 465 mappings): Chemotherapy 187, Radiation 15, SCT 36,
+# Proton Therapy 4, Supportive Care 171, Immunotherapy 34 plus 18 codes of brentuximab / nivolumab /
+# pembrolizumab that carry their own labels when DRUG_OWN_LABELS_SWITCH is on (52 immunotherapy-family codes).
+# (The 183/49 counts of commit 896bf4b are out of date.) J9268 pentostatin was moved to Immunotherapy by
+# mistake in 896bf4b and is restored to Chemotherapy here (GG 2026-12-18): Chemotherapy 186 -> 187,
+# immunotherapy family 53 -> 52.
 # ==============================================================================
 
 DRUG_GROUPINGS <- c(
-  # Chemotherapy (183 codes)
+  # Chemotherapy (187 codes)
+  "J9268" = "Chemotherapy",   # Pentostatin (restored from Immunotherapy, Phase 219.5, GG 2026-12-18)
   "J9354" = "Chemotherapy",
   "2001102" = "Chemotherapy",
   "J9017" = "Chemotherapy",
@@ -2336,7 +2346,7 @@ DRUG_GROUPINGS <- c(
   "30243X0" = "SCT",
   "41.06" = "SCT",
 
-  # Immunotherapy (51 codes)
+  # Immunotherapy family (52 codes: 34 plus 18 with own labels; J9268 pentostatin removed, Phase 219.5)
   # Checkpoint inhibitors and ADCs (moved from Chemotherapy)
   "J9022" = "Immunotherapy",   # Atezolizumab (anti-PD-L1)
   "J9119" = "Immunotherapy",   # Cemiplimab (anti-PD-1)
@@ -2674,7 +2684,7 @@ CODE_SUBCATEGORY_MAP <- c(
   "J9265" = "Paclitaxel (Protein-Bound)",
   "J9266" = "Pegaspargase",
   "J9267" = "Paclitaxel (Abraxane)",
-  "J9268" = "Pembrolizumab",
+  "J9268" = "Pentostatin",   # was "Pembrolizumab" (error since 896bf4b); Phase 219.5, GG 2026-12-18
   "J9271" = "Pembrolizumab (IV)",
   "J9280" = "Mitomycin",
   "J9286" = "Peginterferon Alfa-2b",
@@ -3060,6 +3070,7 @@ MEDICATION_LOOKUP_JCODE_SUPPLEMENT <- c(
   "J9040" = "Bleomycin",
   "J9042" = "Brentuximab Vedotin",
   "J9130" = "Dacarbazine",
+  "J9268" = "Pentostatin",   # Phase 219.5: HCPCS J9268 = pentostatin 10 mg (not pembrolizumab)
   "J9299" = "Nivolumab",
   "J9360" = "Vinblastine Sulfate",
   "Q5115" = "Rituximab",   # Phase 200: Truxima biosimilar
@@ -3081,6 +3092,10 @@ MEDICATION_LOOKUP_JCODE_SUPPLEMENT <- c(
 # Merge supplement (don't overwrite existing entries)
 new_codes <- setdiff(names(MEDICATION_LOOKUP_JCODE_SUPPLEMENT), names(MEDICATION_LOOKUP))
 MEDICATION_LOOKUP <- c(MEDICATION_LOOKUP, MEDICATION_LOOKUP_JCODE_SUPPLEMENT[new_codes])
+# Phase 219.5 (GG 2026-12-18): J9268 is pentostatin. Forced (not "fill if missing") so a reference-Excel
+# entry naming it pembrolizumab cannot reach drug_name. The Excel was not opened; if it already says
+# Pentostatin this is a no-op.
+MEDICATION_LOOKUP[["J9268"]] <- "Pentostatin"
 message(glue("  MEDICATION_LOOKUP supplement: {length(new_codes)} J-codes added ({paste(new_codes, collapse = ', ')})"))
 
 # ==============================================================================
@@ -3454,6 +3469,7 @@ TREATMENT_CODES <- list(
     "J9265", # Phase 39: J9265
     "J9266", # Phase 39: J9266
     "J9267", # Phase 39: J9267
+    "J9268", # Pentostatin (restored to chemo_hcpcs, Phase 219.5, GG 2026-12-18; moved out by mistake in 896bf4b)
     "J9280", # Phase 39: J9280
     "J9286", # Phase 39: J9286
     "J9293", # Phase 39: J9293
@@ -4111,8 +4127,8 @@ TREATMENT_CODES <- list(
 
 
   # Immunotherapy HCPCS J-codes (moved from chemo_hcpcs)
-  # Phase 219.5-04 fix: all 9 codes are always present for detection parity.
-  # J9042/J9268/J9271/J9299 were previously removed when DRUG_OWN_LABELS_SWITCH was on,
+  # Phase 219.5-04 fix: all 8 codes are always present (J9268 pentostatin is back in chemo_hcpcs) for detection parity.
+  # J9042/J9271/J9299 were previously removed when DRUG_OWN_LABELS_SWITCH was on,
   # which silently dropped PROCEDURES rows for those drugs. Detection must be switch-invariant;
   # treatment_type relabeling is applied downstream by apply_own_drug_type().
   immunotherapy_hcpcs = c(
@@ -4122,7 +4138,6 @@ TREATMENT_CODES <- list(
     "J9173", # Durvalumab (anti-PD-L1)
     "J9204", # Mogamulizumab (anti-CCR4)
     "J9228", # Ipilimumab (anti-CTLA-4)
-    "J9268", # Pembrolizumab (anti-PD-1) — type relabeled by apply_own_drug_type()
     "J9271", # Pembrolizumab IV (anti-PD-1) — type relabeled by apply_own_drug_type()
     "J9299"  # Nivolumab (anti-PD-1) — type relabeled by apply_own_drug_type()
   ),
@@ -4484,13 +4499,18 @@ stopifnot(
   "Pembro HCPCS and Nivo HCPCS must be disjoint"= length(intersect(PEMBRO_HCPCS,    NIVO_HCPCS))          == 0
 )
 
-# Phase 219.5-04: Relabel "Immunotherapy" detail rows to their specific drug type.
-# Called by R/26 (after drug_name resolved) and R/142 (before Gantt write).
-# Returns treatment_type unchanged when DRUG_OWN_LABELS_SWITCH is off or when
-# the code/name does not match BV, Nivo, or Pembro.
+# Phase 219.5-04 / am_N: own treatment-type labels for brentuximab, nivolumab, pembrolizumab.
 #
-# triggering_code: individual HCPCS/RxNorm code, or first code from comma-separated episode list
-# drug_name:       resolved drug name (single or comma-separated for episode rows)
+# apply_own_drug_type() relabels ROW-LEVEL data (one triggering_code and one drug_name per row).
+# It acts only on rows whose incoming treatment_type is "Immunotherapy": a Chemotherapy row
+# (including one whose aggregated drug_names mention one of the three drugs) is never relabelled.
+# Code tier first (exact code match against the per-drug code sets); the name tier only applies
+# to rows whose code did not match any of the three sets.
+# Do NOT call it on episode rows with aggregated triggering_codes / drug_names: an episode with
+# more than one of the three drugs would take a single label. R/26 instead builds each drug's
+# episodes as its own stream with split_dates_by_own_label() before episodes are formed.
+#
+# Returns treatment_type unchanged when DRUG_OWN_LABELS_SWITCH is off.
 apply_own_drug_type <- function(treatment_type,
                                  triggering_code = NULL,
                                  drug_name       = NULL) {
@@ -4499,24 +4519,50 @@ apply_own_drug_type <- function(treatment_type,
   if (is.null(triggering_code)) triggering_code <- rep(NA_character_, n)
   if (is.null(drug_name))       drug_name       <- rep(NA_character_, n)
 
-  # Code-based: use first code for comma-separated episode triggering_codes
-  code <- sub(",.*", "", trimws(ifelse(is.na(triggering_code), "", triggering_code)))
+  code <- trimws(ifelse(is.na(triggering_code), "", triggering_code))
   bv_code     <- nchar(code) > 0 & code %in% c(BV_HCPCS,     BV_RXNORM_CUIS)
   nivo_code   <- nchar(code) > 0 & code %in% c(NIVO_HCPCS,   NIVO_RXNORM_CUIS)
-  pembro_code <- nchar(code) > 0 & code %in% c(PEMBRO_HCPCS,  PEMBRO_RXNORM_CUIS)
+  pembro_code <- nchar(code) > 0 & code %in% c(PEMBRO_HCPCS, PEMBRO_RXNORM_CUIS)
+  any_code    <- bv_code | nivo_code | pembro_code
 
-  # Name-based: search for drug name pattern in string (handles single names and
-  # semicolon/comma-separated drug_names from episode aggregation)
   dn <- tolower(trimws(ifelse(is.na(drug_name), "", drug_name)))
-  bv_name     <- nchar(dn) > 0 & grepl("\\bbrentuximab", dn)
-  nivo_name   <- nchar(dn) > 0 & grepl("\\b(nivolumab|opdivo)\\b", dn)
-  pembro_name <- nchar(dn) > 0 & grepl("\\b(pembrolizumab|keytruda)\\b", dn)
+  bv_name     <- !any_code & nchar(dn) > 0 & grepl("\\bbrentuximab", dn)
+  nivo_name   <- !any_code & nchar(dn) > 0 & grepl("\\b(nivolumab|opdivo)\\b", dn)
+  pembro_name <- !any_code & nchar(dn) > 0 & grepl("\\b(pembrolizumab|keytruda)\\b", dn)
 
+  is_immuno <- !is.na(treatment_type) & treatment_type == "Immunotherapy"
   result <- treatment_type
-  result[bv_code     | bv_name]     <- BRENTUXIMAB_LABEL
-  result[nivo_code   | nivo_name]   <- NIVOLUMAB_LABEL
-  result[pembro_code | pembro_name] <- PEMBROLIZUMAB_LABEL
+  result[is_immuno & (bv_code     | bv_name)]     <- BRENTUXIMAB_LABEL
+  result[is_immuno & (nivo_code   | nivo_name)]   <- NIVOLUMAB_LABEL
+  result[is_immuno & (pembro_code | pembro_name)] <- PEMBROLIZUMAB_LABEL
   result
+}
+
+# Map the three own labels back to "Immunotherapy" (identity when none are present).
+# Used by consumers whose logic is defined on the five extraction types (R/26 180-day loop).
+revert_own_labels <- function(treatment_type) {
+  ifelse(treatment_type %in% OWN_DRUG_LABELS, "Immunotherapy", treatment_type)
+}
+
+# Split the rows of one extractor's date frame into streams, one per own label, so episodes
+# are formed per drug (am_N, plan 02 Task 3). Only the "Immunotherapy" extractor is split, and
+# only when the switch is on; every other type, and the switch-off case, returns the frame
+# unchanged as a single stream. Returns a named list: stream label -> data frame.
+# The "Immunotherapy" stream is always present (possibly with zero rows); a drug stream is
+# present only when it has at least one row. Code tier only, so it works on frames that have no
+# drug_name yet (the 90-day loop); pass drug_name_col = "drug_name" when the frame has it.
+split_dates_by_own_label <- function(dates_df, type, drug_name_col = NULL) {
+  if (!DRUG_OWN_LABELS_SWITCH || !identical(type, "Immunotherapy") || is.null(dates_df)) {
+    out <- list(dates_df); names(out) <- type
+    return(out)
+  }
+  dn <- if (!is.null(drug_name_col) && drug_name_col %in% names(dates_df)) dates_df[[drug_name_col]] else NULL
+  lab <- apply_own_drug_type(rep("Immunotherapy", nrow(dates_df)), dates_df$triggering_code, dn)
+  out <- list(Immunotherapy = dates_df[lab == "Immunotherapy", , drop = FALSE])
+  for (l in OWN_DRUG_LABELS) {
+    if (any(lab == l)) out[[l]] <- dates_df[lab == l, , drop = FALSE]
+  }
+  out
 }
 
 # Treatment types recognized as part of the Gantt treatment category

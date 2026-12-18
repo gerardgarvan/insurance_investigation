@@ -57,8 +57,10 @@ test_that("IMMUNE_DRUG_DEFS has 5 entries with hcpcs/rxnorm/names fields includi
   expect_true("J9299"     %in% IMMUNE_DRUG_DEFS[["Nivolumab"]]$hcpcs)
   expect_true("pembrolizumab" %in% IMMUNE_DRUG_DEFS[["Pembrolizumab"]]$names)
   expect_true("keytruda"  %in% IMMUNE_DRUG_DEFS[["Pembrolizumab"]]$names)
-  expect_true("J9268"     %in% IMMUNE_DRUG_DEFS[["Pembrolizumab"]]$hcpcs)
+  # J9268 is pentostatin (GG 2026-12-18), never pembrolizumab
+  expect_false("J9268"    %in% IMMUNE_DRUG_DEFS[["Pembrolizumab"]]$hcpcs)
   expect_true("J9271"     %in% IMMUNE_DRUG_DEFS[["Pembrolizumab"]]$hcpcs)
+  expect_identical(PEMBRO_HCPCS, "J9271")
 })
 
 # ---------------------------------------------------------------------------
@@ -165,9 +167,10 @@ test_that("apply_own_drug_type: returns input unchanged when switch is off", {
 })
 
 # (d-alt) HCPCS detection list parity: BV/Nivo/Pembro codes always present (regardless of switch)
-test_that("TREATMENT_CODES$immunotherapy_hcpcs contains J9042/J9268/J9271/J9299 unconditionally", {
-  expect_true(all(c("J9042", "J9268", "J9271", "J9299") %in%
-                    TREATMENT_CODES$immunotherapy_hcpcs))
+test_that("TREATMENT_CODES$immunotherapy_hcpcs contains J9042/J9271/J9299 unconditionally and not J9268", {
+  expect_true(all(c("J9042", "J9271", "J9299") %in% TREATMENT_CODES$immunotherapy_hcpcs))
+  expect_false("J9268" %in% TREATMENT_CODES$immunotherapy_hcpcs)
+  expect_length(TREATMENT_CODES$immunotherapy_hcpcs, 8L)
 })
 
 # ---------------------------------------------------------------------------

@@ -295,7 +295,8 @@ detail_codes_pre <- detail_dx %>%
 # Phase 98: Replace DRUG_GROUPINGS named vector with keyed join (D-01)
 detail_codes_dt <- copy(ensure_dt(detail_codes_pre, name = "detail_codes", script_name = "R/57"))
 drug_lookup <- get_lookup_dt("DRUG_GROUPINGS")
-detail_codes_dt[drug_lookup, on = .(triggering_code = code), dg_category := i.drug_group]
+# Phase 219.5: DRUG_GROUPINGS carries the own labels for brentuximab/nivolumab/pembrolizumab; this table groups them with Immunotherapy as before.
+detail_codes_dt[drug_lookup, on = .(triggering_code = code), dg_category := revert_own_labels(i.drug_group)]
 detail_codes_dt[, category := fifelse(!is.na(dg_category), dg_category, treatment_type)]
 detail_codes_dt[, dg_category := NULL]
 detail_codes <- to_tibble_safe(detail_codes_dt, name = "detail_codes", script_name = "R/57")
@@ -432,7 +433,7 @@ message("--- Building Table 2: Encounter Treatment Code Detail ---")
 # Table 2: Encounter Treatment Code Detail (ALL encounters, per DRUG-01)
 table2_all <- detail_dx %>%
   filter(!is.na(triggering_code), triggering_code != "",
-         triggering_code %in% valid_reference_codes | treatment_type == "Immunotherapy") %>%
+         triggering_code %in% valid_reference_codes | treatment_type %in% c("Immunotherapy", OWN_DRUG_LABELS)) %>%
   group_by(patient_id, ENCOUNTERID, treatment_date, treatment_type,
            cancer_codes, cancer_category_names) %>%
   summarise(

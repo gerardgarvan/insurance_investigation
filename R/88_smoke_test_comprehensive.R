@@ -7671,7 +7671,7 @@ if (!file.exists(gantt_180_path_bc)) {
   p199_skip_fn("IMMUNE-FLAG-199 [d] flag columns parse check (skipped — file absent)")
   p199_skip_fn("IMMUNE-FLAG-199 [e] columns constant within patient_id (skipped — file absent)")
 } else {
-  # (c) 32 columns; immune_flag at 24, ever_brentuximab at 25, immune_flag_dx at 26 (cols 27-30 added Phase 201; cols 31-32 abvd_class/ever_abvd_plus added Phase 201b)
+  # (c) 36 columns at Phase 219.5 (immune_flag at 24, ever_brentuximab at 25, immune_flag_dx at 26; cols 27-30 Phase 201; 31-32 Phase 201b; 33-34 Phase 210; 35-36 Phase 219.5)
   g180_bc <- readr::read_csv(gantt_180_path_bc, n_max = 0L,
     col_types = readr::cols(.default = readr::col_character()), show_col_types = FALSE)
   g180_nms <- names(g180_bc)
@@ -9000,8 +9000,28 @@ if (DRUG_OWN_LABELS_SWITCH) {
   skip_check("Phase 219.5 LBL-03: type lists (switch is off)", "DRUG_OWN_LABELS_SWITCH = FALSE")
 }
 # LBL-row-count-parity: HCPCS detection list must be switch-invariant (Phase 219.5-04 fix)
-check("Phase 219.5 LBL-row-count: J9042/J9268/J9271/J9299 always in immunotherapy_hcpcs for detection parity",
-      all(c("J9042", "J9268", "J9271", "J9299") %in% TREATMENT_CODES$immunotherapy_hcpcs))
+check("Phase 219.5 LBL-row-count: J9042/J9271/J9299 always in immunotherapy_hcpcs for detection parity",
+      all(c("J9042", "J9271", "J9299") %in% TREATMENT_CODES$immunotherapy_hcpcs))
+# J9268 is pentostatin (chemotherapy), GG 2026-12-18: not pembrolizumab, not immunotherapy
+check("Phase 219.5 LBL-J9268-a: PEMBRO_HCPCS is J9271 only; J9268 not in IMMUNE_DRUG_DEFS Pembrolizumab hcpcs",
+      identical(PEMBRO_HCPCS, "J9271") && !"J9268" %in% IMMUNE_DRUG_DEFS[["Pembrolizumab"]]$hcpcs)
+check("Phase 219.5 LBL-J9268-b: J9268 in chemo_hcpcs, not in immunotherapy_hcpcs; Chemotherapy in DRUG_GROUPINGS; Pentostatin in CODE_SUBCATEGORY_MAP and MEDICATION_LOOKUP",
+      "J9268" %in% TREATMENT_CODES$chemo_hcpcs && !"J9268" %in% TREATMENT_CODES$immunotherapy_hcpcs &&
+        identical(unname(DRUG_GROUPINGS[names(DRUG_GROUPINGS) == "J9268"]), "Chemotherapy") &&
+        identical(unname(CODE_SUBCATEGORY_MAP[["J9268"]]), "Pentostatin") &&
+        identical(unname(MEDICATION_LOOKUP[["J9268"]]), "Pentostatin"))
+check("Phase 219.5 LBL-J9268-c: immunotherapy_hcpcs has 8 codes",
+      length(TREATMENT_CODES$immunotherapy_hcpcs) == 8L)
+# Own-label helpers (am_N): relabel only Immunotherapy rows; streams per drug; revert; type vectors
+check("Phase 219.5 LBL-am_N-a: apply_own_drug_type leaves Chemotherapy rows (incl. name-captured nivolumab) unchanged",
+      identical(apply_own_drug_type(c("Chemotherapy", "Chemotherapy"), c("NAME:Nivolumab", "J9268"),
+                                    c("Nivolumab", "Pentostatin")), c("Chemotherapy", "Chemotherapy")))
+check("Phase 219.5 LBL-am_N-b: split_dates_by_own_label / revert_own_labels defined; OWN_DRUG_LABELS has three labels",
+      is.function(split_dates_by_own_label) && is.function(revert_own_labels) && length(OWN_DRUG_LABELS) == 3L &&
+        identical(revert_own_labels(c(OWN_DRUG_LABELS, "Chemotherapy")), c(rep("Immunotherapy", 3L), "Chemotherapy")))
+check("Phase 219.5 LBL-am_N-c: REGIMEN_SYSTEMIC_TYPES holds the own labels when the switch is on",
+      all(OWN_LABELS_ACTIVE %in% REGIMEN_SYSTEMIC_TYPES) && "Chemotherapy" %in% REGIMEN_SYSTEMIC_TYPES &&
+        "Immunotherapy" %in% REGIMEN_SYSTEMIC_TYPES)
 # apply_own_drug_type() must exist and be callable (Phase 219.5-04)
 check("Phase 219.5 LBL-row-count-b: apply_own_drug_type() defined and callable",
       exists("apply_own_drug_type") && is.function(apply_own_drug_type))
@@ -9021,12 +9041,13 @@ cat(sprintf("[R/88 219.5] Expected build_immune_flags() cols: %s\n", paste(bif_c
 check("Phase 219.5 LBL-04: build_immune_flags() column expectation documented; test file present",
       file.exists(file.path("tests", "testthat", "test-utils-doi-219-5.R")))
 # LBL-05: gantt_episodes_180.csv column count (checked on HiPerGator when file is present)
-gantt_path_2195 <- Sys.getenv("R219_5_GANTT_CSV", unset = "output/internal/gantt_episodes_180.csv")
+gantt_path_2195 <- Sys.getenv("R219_5_GANTT_CSV", unset = "output/gantt_episodes_180.csv")
 if (file.exists(gantt_path_2195)) {
   gantt_cols_2195 <- ncol(vroom::vroom(gantt_path_2195, n_max = 0, show_col_types = FALSE))
-  check("Phase 219.5 LBL-05: gantt_episodes_180.csv has 36 columns",
-        gantt_cols_2195 == 36L)
-  cat(sprintf("[R/88 219.5] gantt columns: %d (expected 36)\n", gantt_cols_2195))
+  n_expected_2195 <- length(episodes_schema_from_r142())   # from R/142 EPISODES_SCHEMA (36 at Phase 219.5)
+  check("Phase 219.5 LBL-05: gantt_episodes_180.csv has length(EPISODES_SCHEMA) columns (36)",
+        gantt_cols_2195 == n_expected_2195 && n_expected_2195 == 36L)
+  cat(sprintf("[R/88 219.5] gantt columns: %d (expected %d)\n", gantt_cols_2195, n_expected_2195))
 } else {
   skip_check("Phase 219.5 LBL-05: gantt_episodes_180.csv column count", "file absent — run R/142 on HiPerGator first")
 }

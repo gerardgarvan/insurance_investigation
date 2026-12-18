@@ -142,7 +142,7 @@ load_xlsx_lookups <- function(xlsx_path = NULL) {
 
   med_dt <- data.table(code = all_codes)
   med_dt[subcat_lookup, on = .(code), subcat_name := i.subcategory]
-  med_dt[drug_lookup, on = .(code), drug_group_name := paste0(i.drug_group, " agent")]
+  med_dt[drug_lookup, on = .(code), drug_group_name := paste0(revert_own_labels(i.drug_group), " agent")]
   med_dt[, medication_name := fifelse(!is.na(subcat_name), subcat_name, drug_group_name)]
   all_medications <- setNames(med_dt$medication_name, med_dt$code)
 

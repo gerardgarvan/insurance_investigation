@@ -11,14 +11,19 @@
 #   (C) Phase 210 rule: abvd_episode / avd_episode are recomputed from drug_names
 #       (plus J-code evidence in triggering_codes; JCODE_ABVD fallback) with
 #       compute_abvd_avd_flags() (ABVD-01/02). ever_abvd / ever_avd = any() over the
-#       patient's rows. ever_abvd_plus is deprecated (old definition kept). Output
-#       has 34 columns. AVD_INCLUDES_BV_NIVO is honoured.
+#       patient's rows. ever_abvd_plus is deprecated (old definition kept).
+#       AVD_INCLUDES_BV_NIVO is honoured.
+#   (D) Phase 219.5: ever_nivolumab / ever_pembrolizumab are carried from the live file by
+#       patient_id (legacy mode). The output has the columns of R/142 EPISODES_SCHEMA, parsed
+#       from R/142 at run time (36 at Phase 219.5); no column count is typed here.
 #
 # Inputs (pinned, env-overridable; stop if missing):
 #   R206_BASE_GANTT  default output/internal/pre205_run_backup/gantt_episodes_180.csv
 #   R206_P205_GANTT  default output/internal/p205_candidate_v4/gantt_episodes_180.csv
+#   R206_LIVE_GANTT  default output/gantt_episodes_180.csv (live file written by R/142; legacy mode reads
+#                    the Phase 219.5 patient-level flags from it before it is overwritten)
 # Outputs:
-#   output/gantt_episodes_180.csv                          (34 cols: 32 base + avd_episode, ever_avd)
+#   output/gantt_episodes_180.csv                          (EPISODES_SCHEMA columns: 32 base + avd_episode, ever_avd + 219.5 flags)
 #   output/gantt_episodes_180_flag_dictionary.csv          (no patient data)
 #   output/internal/gantt_episodes_180_pre_decisions_20261114.csv (copy, no overwrite)
 #   output/internal/decisions_20261114_changes.csv         (internal only)
@@ -37,33 +42,20 @@ BASE_GANTT <- Sys.getenv("R206_BASE_GANTT",
   here::here("output", "internal", "pre205_run_backup", "gantt_episodes_180.csv"))
 P205_GANTT <- Sys.getenv("R206_P205_GANTT",
   here::here("output", "internal", "p205_candidate_v4", "gantt_episodes_180.csv"))
-LIVE_GANTT <- here::here("output", "gantt_episodes_180.csv")
+LIVE_GANTT <- Sys.getenv("R206_LIVE_GANTT", here::here("output", "gantt_episodes_180.csv"))
 PRE_COPY   <- here::here("output", "internal", "gantt_episodes_180_pre_decisions_20261114.csv")
 CHANGES_CSV <- here::here("output", "internal", "decisions_20261114_changes.csv")
 
 EXPECTED_ROWS <- 22548L
 TAKE_P205_CLASSES <- c("ABVD", "AVD", "BV+AVD", "Nivo+AVD")
-# Same 32 columns / order as R/142 EPISODES_SCHEMA (Phase 201b).
-SCHEMA_32 <- c(
-  "patient_id", "treatment_type", "episode_number",
-  "episode_start", "episode_stop", "episode_length_days",
-  "distinct_dates_in_episode",
-  "triggering_codes", "drug_names", "triggering_code_descriptions",
-  "cancer_category", "is_hodgkin",
-  "drug_group",
-  "code_type", "source_table", "sct_cross_use_flag",
-  "episode_dx_codes", "episode_dx_categories",
-  "episode_dx_7day_confirmed", "age_at_episode",
-  "has_autoimmune_dx", "first_autoimmune_dx_date",
-  "autoimmune_dx_code_system",
-  "immune_flag", "ever_brentuximab", "immune_flag_dx",
-  "ever_abvd", "abvd_episode", "tr_hl_dx", "tr_nhl_dx",
-  "abvd_class", "ever_abvd_plus"
-)
-# Phase 210: same order as R/142 EPISODES_SCHEMA
-SCHEMA_34 <- c(SCHEMA_32, "avd_episode", "ever_avd")
-# Phase 219.5: Nivolumab and Pembrolizumab patient-level flags (+2 columns, now 36 total)
-SCHEMA_36 <- c(SCHEMA_34, "ever_nivolumab", "ever_pembrolizumab")
+# Column vectors come from R/142 EPISODES_SCHEMA (parsed from that file; no literal names or
+# counts here). The 32- and 34-column schemas of Phases 201b and 210 are prefixes of it.
+EPISODES_SCHEMA <- episodes_schema_from_r142()
+SCHEMA_32 <- schema_prefix(EPISODES_SCHEMA, "ever_abvd_plus")   # Phase 201b: base file
+SCHEMA_34 <- schema_prefix(EPISODES_SCHEMA, "ever_avd")         # Phase 210
+SCHEMA_36 <- EPISODES_SCHEMA                                    # Phase 219.5: current schema (name kept for R/88 and tests)
+NEW_PATIENT_FLAG_COLS <- setdiff(SCHEMA_36, SCHEMA_34)          # ever_nivolumab, ever_pembrolizumab
+N_SCHEMA <- length(SCHEMA_36)
 
 fmt_sup <- function(n) if (n >= 1L && n <= 10L) "<11" else format(n, big.mark = ",")
 qc_fail <- function(...) stop("R/206 QC FAIL: ", ..., call. = FALSE)
@@ -94,7 +86,11 @@ if (identical(R206_MODE, "direct")) {
   }
   d <- read_chr(LIVE_GANTT)
   message("  AVD_INCLUDES_BV_NIVO = ", AVD_INCLUDES_BV_NIVO)
-  res <- direct_mode_checks(d, SCHEMA_34, expected_hl = CHAIN_EXPECTED_COHORT)
+  if (identical(names(d), SCHEMA_34)) {
+    qc_fail("live file has the pre-219.5 schema (", length(SCHEMA_34), " columns, no ",
+            paste(NEW_PATIENT_FLAG_COLS, collapse = "/"), "); rerun R/142 first")
+  }
+  res <- direct_mode_checks(d, SCHEMA_36, expected_hl = CHAIN_EXPECTED_COHORT)
   for (nm in names(res)) chk_true(paste0("R/206 direct: ", nm), res[[nm]])
   message("  rows: ", fmt_sup(nrow(d)), "; patients: ", fmt_sup(length(unique(d$patient_id))),
           "; abvd_episode episodes: ", fmt_sup(sum(d$abvd_episode == "TRUE")),
@@ -113,10 +109,15 @@ message("  p205: ", P205_GANTT, " (pinned = ", nzchar(Sys.getenv("R206_P205_GANT
 
 base <- read_chr(BASE_GANTT)
 p205 <- read_chr(P205_GANTT)
+# Phase 219.5: patient-level flags come from the live file (read here, before it is overwritten).
+live <- read_chr(LIVE_GANTT)
+message("  live: ", LIVE_GANTT, " (pinned = ", nzchar(Sys.getenv("R206_LIVE_GANTT")), ")")
+if (!all(NEW_PATIENT_FLAG_COLS %in% names(live)))
+  qc_fail("live file lacks ", paste(setdiff(NEW_PATIENT_FLAG_COLS, names(live)), collapse = ", "), "; rerun R/142 first")
 message("  rows: base ", nrow(base), ", p205 ", nrow(p205))
 
 # ---- QC: inputs ---------------------------------------------------------------
-if (!identical(names(base), SCHEMA_32)) qc_fail("base columns differ from the 32-column schema")
+if (!identical(names(base), SCHEMA_32)) qc_fail("base columns differ from the ", length(SCHEMA_32), "-column schema")
 if (!all(SCHEMA_32 %in% names(p205)))   qc_fail("p205 file lacks required columns")
 if (nrow(base) != EXPECTED_ROWS) qc_fail(sprintf("base rows %d != %d", nrow(base), EXPECTED_ROWS))
 if (nrow(p205) != EXPECTED_ROWS) qc_fail(sprintf("p205 rows %d != %d", nrow(p205), EXPECTED_ROWS))
@@ -150,14 +151,15 @@ out$ever_avd     <- tf(patient_ever_flag(out$patient_id, fl$avd_episode))
 ever_plus_pt <- tapply(!is.na(out$abvd_class) & out$abvd_class == "ABVD_PLUS",
                        out$patient_id, any)
 out$ever_abvd_plus <- as.character(ifelse(ever_plus_pt[out$patient_id], "TRUE", "FALSE"))
+out <- carry_patient_flags(out, live, NEW_PATIENT_FLAG_COLS)
 out <- out[, SCHEMA_36]
 n_jfb <- sum(fl$abvd_jcode_fallback)
 
 # ---- QC: results ----------------------------------------------------------------
 message("\nQC")
-if (!identical(names(out), SCHEMA_36)) qc_fail("output schema differs from the 36-column schema")
+if (!identical(names(out), SCHEMA_36)) qc_fail("output schema differs from the ", N_SCHEMA, "-column schema")
 if (nrow(out) != EXPECTED_ROWS)        qc_fail("output row count changed")
-qc_ok(sprintf("schema identical (36 columns, same order); rows = %s", fmt_sup(nrow(out))))
+qc_ok(sprintf("schema identical (%d columns, same order); rows = %s", N_SCHEMA, fmt_sup(nrow(out))))
 
 new_vals <- setdiff(unique(out$abvd_class[!is.na(out$abvd_class)]),
                     unique(base$abvd_class[!is.na(base$abvd_class)]))
@@ -168,7 +170,7 @@ untouched <- setdiff(SCHEMA_32, c("abvd_class", "abvd_episode", "ever_abvd", "ev
 for (cn in untouched) {
   if (!identical(out[[cn]], base[[cn]])) qc_fail("unexpected change in column ", cn)
 }
-qc_ok("all other 28 columns identical to base")
+qc_ok(sprintf("all other %d columns identical to base", length(untouched)))
 if (any(out$abvd_class[!changed] != base$abvd_class[!changed], na.rm = TRUE) ||
     !identical(is.na(out$abvd_class), is.na(base$abvd_class))) {
   qc_fail("abvd_class changed on rows outside the decision set")

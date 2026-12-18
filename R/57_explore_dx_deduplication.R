@@ -283,7 +283,8 @@ episode_codes_pre <- episode_dx %>%
 # Phase 98: Replace DRUG_GROUPINGS named vector with keyed join (D-01)
 episode_codes_dt <- copy(ensure_dt(episode_codes_pre, name = "episode_codes", script_name = "R/57_explore"))
 drug_lookup <- get_lookup_dt("DRUG_GROUPINGS")
-episode_codes_dt[drug_lookup, on = .(treatment_code = code), dg_category := i.drug_group]
+# Phase 219.5: DRUG_GROUPINGS carries the own labels for brentuximab/nivolumab/pembrolizumab; this table groups them with Immunotherapy as before.
+episode_codes_dt[drug_lookup, on = .(treatment_code = code), dg_category := revert_own_labels(i.drug_group)]
 episode_codes_dt[, category := fifelse(!is.na(dg_category), dg_category, treatment_type)]
 episode_codes_dt[, dg_category := NULL]
 episode_codes <- to_tibble_safe(episode_codes_dt, name = "episode_codes", script_name = "R/57_explore")

@@ -148,6 +148,11 @@ gantt <- vroom(gantt_180_path, col_types = cols(
   .default      = col_character()
 ), show_col_types = FALSE)
 
+# Phase 219.5 (am_N): the Gantt file carries own labels for brentuximab, nivolumab and pembrolizumab.
+# This script compares registry treatment types with the five Gantt types ("Immunotherapy" is the
+# registry's immunotherapy), so map the own labels back to Immunotherapy for every comparison below.
+gantt$treatment_type <- revert_own_labels(gantt$treatment_type)
+
 # Patient-level gantt population (one row per patient)
 gantt_pts <- gantt |>
   distinct(patient_id, tr_hl_dx, tr_nhl_dx) |>

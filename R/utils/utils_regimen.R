@@ -83,7 +83,12 @@ match_regimen_family <- function(canonical_drugs, family_def) {
 # Treatment types that can carry a regimen label. Radiation, SCT and Proton
 # episodes always get NA. Episode numbers are unique only within
 # (ID, treatment_type), so treatment_type is part of every join key.
-REGIMEN_SYSTEMIC_TYPES     <- c("Chemotherapy", "Immunotherapy")
+# Phase 219.5 (am_N): brentuximab, nivolumab and pembrolizumab episodes carry their own
+# treatment_type labels (OWN_LABELS_ACTIVE, empty when the switch is off). For regimen labelling and
+# line of therapy they are immunotherapy-type episodes exactly as before, so the labels are added
+# to the immunotherapy side; regimen matching is by drug name and is unchanged.
+REGIMEN_IMMUNO_TYPES       <- c("Immunotherapy", get0("OWN_LABELS_ACTIVE", ifnotfound = character(0)))
+REGIMEN_SYSTEMIC_TYPES     <- c("Chemotherapy", REGIMEN_IMMUNO_TYPES)
 REGIMEN_UNRECOGNIZED_LABEL <- "Unrecognized systemic"
 REGIMEN_SUPPORTIVE_LABEL   <- "Non-lymphoma / supportive"
 REGIMEN_CONDITIONING_LABEL <- "Conditioning (BEAM)"
@@ -152,7 +157,7 @@ label_one_regimen_episode <- function(pooled_drugs, own_drugs, ep_type,
     if (isTRUE(fam$requires_immune)    && !isTRUE(immune))   next
     if (!match_regimen_family(pooled_drugs, fam)) next
 
-    if (identical(ep_type, "Immunotherapy")) {
+    if (isTRUE(ep_type %in% REGIMEN_IMMUNO_TYPES)) {
       allowed <- tolower(c(fam$drugs, fam$optional, fam$any_of))
       if (!(length(own_drugs) > 0L && all(tolower(own_drugs) %in% allowed))) next
     }
@@ -729,7 +734,7 @@ combine_cross_type_family <- function(start, end, label, ttype, window,
   fam[ok] <- regimen_lot_family(label[ok])
   if (is.null(ttype)) return(fam)
   short <- function(x) sub(" mono$", "", x)
-  imm  <- which(ok & ttype == "Immunotherapy" & label %in% REGIMEN_IMMUNO_ONLY_LABELS)
+  imm  <- which(ok & ttype %in% REGIMEN_IMMUNO_TYPES & label %in% REGIMEN_IMMUNO_ONLY_LABELS)
   chem <- which(ok & ttype == "Chemotherapy" &
                 !(label %in% REGIMEN_IMMUNO_ONLY_LABELS) &
                 !(regimen_lot_family(label) %in% "ABVD family"))
