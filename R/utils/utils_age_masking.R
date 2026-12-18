@@ -204,7 +204,7 @@ age_assert_no_tr_bdate_age <- function(table, source) {
 }
 
 # ------------------------------------------------------------------------------
-# Registry vs DEMOGRAPHIC birth-year conflict (PROPOSED RULE, pending team confirmation)
+# Registry vs DEMOGRAPHIC birth-year conflict (D02 decided option B, 2026-12-18: reported, no rule applied)
 # HiPerGator check 2026-12-10: registry age at diagnosis equals the DEMOGRAPHIC-derived age in
 # 1,075 of 1,092 comparable records; the 10 that differ by more than 5 years have a registry birth year more than
 # one year from the DEMOGRAPHIC birth year (7 TR1, 3 TR2). A patient with such a record is flagged

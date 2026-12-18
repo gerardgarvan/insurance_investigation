@@ -136,7 +136,7 @@ for (tb in names(TR_SPECS)) {
     dob_age_over89_and_masked = if (is_bd) NA_integer_ else nid(d$ID, over & d$masked),
     dob_age_over89_unmasked = if (is_bd) NA_integer_ else nid(d$ID, over & !d$masked))
   tr_rows[[tb]] <- d[, c("ID", "age", "dx")]
-  # Proposed rule (pending team confirmation): registry vs DEMOGRAPHIC birth-year conflict; TR3 skipped.
+  # tr_demo_dob_conflict: registry vs DEMOGRAPHIC birth-year conflict; TR3 skipped. Reported, no rule applied (D02 option B).
   dob_recs[[tb]] <- age_tr_demo_dob_records(d$ID, rep(tb, nrow(d)), d$dob, dem$ID, dem$dob)
   # Consistency check: registry age (AGE_AT_DIAGNOSIS / DXAGE) vs age from DEMOGRAPHIC.BIRTH_DATE at the registry dx date.
   age_cmp_recs[[tb]] <- age_registry_vs_demog(d$ID, rep(tb, nrow(d)), d$age, as.Date(d$dx), dem$ID, dem$dob)
@@ -243,7 +243,7 @@ sheets$AGE01_notes <- data.frame(note = c(
   "TR DOB mask counts per table: sheet tr_masks (TR1 DATE_OF_BIRTH real date; TR2/TR3 BDATE are not read as dates).",
   "AGE-01 RESOLVED, two causes of implausible ages: (1) the 1900 mask in DEMOGRAPHIC.BIRTH_DATE (207 cohort patients, raw maximum age 124); (2) TUMOR_REGISTRY2.BDATE is a birth year ingested as a spreadsheet day count (stored as year 1905), so DOB-derived TR2 ages (348 of 353 patients above 89, none masked) were an artifact.",
   "TR2/TR3 BDATE: birth year = days since 1899-12-30 (sheet tr_bdate_daycount); recovered 1900 = mask. Registry age uses DXAGE (200 = 90, meaning 90 or older; 999 = missing). Ingest line: R/utils/utils_dates.R:114-119, called from R/01_load_pcornet.R:517-521; ingest unchanged (follow-up: store integer BIRTH_YEAR).",
-  "PROPOSED RULE (pending team confirmation): tr_demo_dob_conflict = a TR1 (DATE_OF_BIRTH year) or TR2 (BDATE recovered year) birth year more than one year from the unmasked DEMOGRAPHIC birth year; TR3 and masked years skipped. Counts in sheet tr_demo_dob_conflict. R/219 reports how many confirmed HL dates change when flagged patients use the first HL diagnosis-code date (HL_DX_DOB_CONFLICT_SWITCH).",
+  "REPORTED, NO RULE APPLIED (D02 decided option B, 2026-12-18): tr_demo_dob_conflict = a TR1 (DATE_OF_BIRTH year) or TR2 (BDATE recovered year) birth year more than one year from the unmasked DEMOGRAPHIC birth year; TR3 and masked years skipped. Flagged patients stay in the cohort, take the registry HL date, and take age from the DEMOGRAPHIC birth date. Counts in sheet tr_demo_dob_conflict. R/219 reports how many confirmed HL dates would change if the switch HL_DX_DOB_CONFLICT_SWITCH (off by default) were turned on.",
   "Registry age cleaning: a negative registry age, and an age above 120 other than 200 and 999, is treated as missing (columns age_negative, age_implausible_gt120 in tr_masks).",
   "D-AGE-1 CLOSED 2026-12-10 (analyst): age from DEMOGRAPHIC.BIRTH_DATE only; masked birth date stored as 90 (90 or older); derived or registry ages 90-120 capped at 90; registry 200 = 90, 999 = missing; no categorical conversion now (age_category() kept, unused).",
   "Registry vs DEMOGRAPHIC age: sheet registry_vs_demog_age (registry age vs completed years from BIRTH_DATE at the registry diagnosis date, by table and band; expected 2026-12-10 check: 1,075 of 1,092 comparable the same, 17 differ, 10 by more than 5 years; 2 records with a negative registry age are counted separately).",

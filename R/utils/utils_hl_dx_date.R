@@ -107,13 +107,15 @@ hl_dx_tr_records <- function(tr, sentinel_cutoff = as.Date("1910-01-01")) {
 #'   Paths (new rule): tr_hl_record | code_first | emm_both_tr_hl | emm_first_code |
 #'   dob_conflict_first_code | none.
 #' @param dob_conflict_ids IDs flagged tr_demo_dob_conflict (age_tr_demo_dob_conflict_ids()); NULL = none.
-#' @param dob_conflict_switch TRUE (default; config HL_DX_DOB_CONFLICT_SWITCH, PROPOSED RULE pending team
-#'   confirmation): a flagged patient does not take a registry diagnosis date and uses the first HL
-#'   diagnosis-code date (path "dob_conflict_first_code"). Cohort membership is not touched here. The EMM
-#'   "first_code" decision keeps its own path label. Applies to rule "new" only.
+#' @param dob_conflict_switch config HL_DX_DOB_CONFLICT_SWITCH; FALSE by default (D02 decided option B,
+#'   2026-12-18: the conflict is reported, no rule applied; flagged patients take the registry HL date like
+#'   any other registry patient). TRUE (kept, Phase 219 behaviour): a flagged patient does not take a
+#'   registry diagnosis date and uses the first HL diagnosis-code date (path "dob_conflict_first_code").
+#'   Cohort membership is not touched here. The EMM "first_code" decision keeps its own path label.
+#'   Applies to rule "new" only.
 resolve_hl_dx_date <- function(dx_dates, tr_rec, hl_codes, decisions = NULL, rule = c("new", "old"),
                                dob_conflict_ids = NULL,
-                               dob_conflict_switch = get0("HL_DX_DOB_CONFLICT_SWITCH", ifnotfound = TRUE)) {
+                               dob_conflict_switch = get0("HL_DX_DOB_CONFLICT_SWITCH", ifnotfound = FALSE)) {
   rule <- match.arg(rule)
   stopifnot(all(c("ID", "first_dx_date_diagnosis") %in% names(dx_dates)),
             all(c("ID", "hist4", "date_legacy", "date_tr") %in% names(tr_rec)))

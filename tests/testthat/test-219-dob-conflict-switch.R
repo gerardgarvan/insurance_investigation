@@ -1,5 +1,5 @@
-# Phase 219 addition: tr_demo_dob_conflict switch in resolve_hl_dx_date() (proposed rule, pending team
-# confirmation). Synthetic IDs only.
+# Phase 219 addition: tr_demo_dob_conflict switch in resolve_hl_dx_date(). D02 decided option B (2026-12-18):
+# switch off by default; the "on" behaviour is kept and tested here. Synthetic IDs only.
 d <- function(x) as.Date(x)
 HL <- c("9650", "9657")
 
@@ -66,6 +66,12 @@ test_that("patients whose date changes with the switch are counted by the change
   expect_equal(sum(cls$direction != "unchanged"), 1L)
 })
 
-test_that("config default for the switch is on", {
-  expect_true(isTRUE(get0("HL_DX_DOB_CONFLICT_SWITCH", ifnotfound = TRUE)))
+test_that("config default for the switch is off (D02 option B, 2026-12-18)", {
+  expect_false(isTRUE(get0("HL_DX_DOB_CONFLICT_SWITCH", ifnotfound = FALSE)))
+})
+
+test_that("function default (no config object, no argument) is off: flagged patient keeps the registry date", {
+  r <- resolve_hl_dx_date(dx_dates, rec, HL, decisions = dec, rule = "new", dob_conflict_ids = "p_trhl")
+  expect_equal(r$first_hl_dx_date[r$ID == "p_trhl"], d("2015-06-01"))
+  expect_equal(r$hl_dx_date_path[r$ID == "p_trhl"], "tr_hl_record")
 })

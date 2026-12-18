@@ -7,7 +7,7 @@
 #   output/219_cohort_rules_<RUN_DATE>.xlsx   KEY sheet first; counts 1-10 -> "<11"; no patient IDs.
 #       Sheets: KEY, derivation_sites, date_change_by_site, date_change_totals, earlier_date_basis,
 #               pre_window_dates, nhl_decision, nhl_decision_crosstab, dx04_guard, waterfall_old_new,
-#               dob_conflict_switch (proposed rule: confirmed dates that change when tr_demo_dob_conflict patients use the first HL code date)
+#               dob_conflict_switch (D02 option B, switch off by default: confirmed dates that would change if tr_demo_dob_conflict patients used the first HL code date)
 #       Complementary suppression (utils_complementary_suppression.R): within a table only; hidden-by-derivation cells print "suppressed"; totals of 11+ print.
 #
 # Compares OLD (HL date = earlier of DIAGNOSIS HL date and earliest TR DATE_OF_DIAGNOSIS of any
@@ -176,7 +176,7 @@ res <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology, decisions
                           dob_conflict_ids = dob_conf_ids, dob_conflict_switch = HL_DX_DOB_CONFLICT_SWITCH)
 res_c <- res |> filter(ID %in% cohort_new)
 
-# ---- proposed rule: tr_demo_dob_conflict switch (pending team confirmation) ---------------------------
+# ---- tr_demo_dob_conflict: reported, no rule applied (D02 option B; switch off by default) -------------
 # Confirmed dates with the switch off vs on, both computed here regardless of the config value.
 res_sw_off <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology, decisions = decisions, rule = "new",
                                  dob_conflict_ids = dob_conf_ids, dob_conflict_switch = FALSE) |> filter(ID %in% cohort_new)
@@ -192,7 +192,7 @@ dob_conf_counts <- age_tr_demo_dob_conflict_counts(dob_rec)
 dob_sw_tbl <- bind_rows(
   tibble(item = "patients flagged tr_demo_dob_conflict (all)", n = n_flag_all, n_display = fmt_sup(n_flag_all)),
   tibble(item = "  of which in the cohort (after the NHL decision)", n = n_flag_coh, n_display = fmt_sup(n_flag_coh)),
-  tibble(item = "cohort patients whose confirmed date changes with the switch on", n = n_sw_changed, n_display = fmt_sup(n_sw_changed)),
+  tibble(item = "cohort patients whose confirmed date would change with the switch on (vs the default, off)", n = n_sw_changed, n_display = fmt_sup(n_sw_changed)),
   tibble(item = paste0("  direction: ", names(sw_dir)), n = as.integer(sw_dir),
          n_display = suppress_cells_complementary(as.integer(sw_dir))))
 message(glue("  dob-conflict switch (config {HL_DX_DOB_CONFLICT_SWITCH}): flagged {fmt_sup(n_flag_all)}, in cohort {fmt_sup(n_flag_coh)}; ",
@@ -270,7 +270,7 @@ key <- tibble(
             "see 219-01-SUMMARY.md, Assumptions (headless run)"))
 key <- bind_rows(key, tibble(
   item = c("HL_DX_DOB_CONFLICT_SWITCH", "HL_DX_PRE_WINDOW", "HL_DX_STUDY_START", "first encounter", "complementary suppression"),
-  value = c(paste0(HL_DX_DOB_CONFLICT_SWITCH, " (proposed rule, pending team confirmation; sheet dob_conflict_switch)"), HL_DX_PRE_WINDOW, as.character(HL_DX_STUDY_START),
+  value = c(paste0(HL_DX_DOB_CONFLICT_SWITCH, " (D02 decided option B, 2026-12-18: default FALSE; conflict reported, no rule applied; sheet dob_conflict_switch shows the effect of TRUE)"), HL_DX_PRE_WINDOW, as.character(HL_DX_STUDY_START),
             glue("ENCOUNTER min(ADMIT_DATE) per ID, dates before {HL_DX_ENC_SENTINEL_CUTOFF} excluded"),
             "within a by-site table a row or column with exactly one small cell also hides its next-smallest cell ('suppressed'); row/column and overall totals print; cohort before the NHL decision 'suppressed' and crosstab 'after' cells masked when the change is 1-10 (R/utils/utils_complementary_suppression.R)")))
 sheets <- list(KEY = key, derivation_sites = sites_tbl,
@@ -289,7 +289,7 @@ sheets <- list(KEY = key, derivation_sites = sites_tbl,
                  value = c(g4_chemo, g4_nei, as.character(rule_a_all_demog))),
                waterfall_old_new = wide(wf_inc),
                dob_conflict_switch = bind_rows(
-                 tibble(item = "PROPOSED RULE, pending team confirmation", n_patients = ""),
+                 tibble(item = "D02 decided option B (2026-12-18): conflict reported, no rule applied; switch off by default. Rows below show what the switch would change if turned on.", n_patients = ""),
                  dob_sw_tbl |> transmute(item, n_patients = n_display)))
 dir.create(here::here("output"), showWarnings = FALSE)
 out_xlsx <- here::here("output", glue("219_cohort_rules_{RUN_DATE}.xlsx"))

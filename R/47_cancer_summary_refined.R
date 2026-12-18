@@ -231,8 +231,9 @@ tr_dates <- if (HL_DX_DATE_RULE == "new") {
   tr_rec %>% filter(!is.na(date_legacy)) %>% distinct(ID)
 }
 
-# Proposed rule (pending team confirmation): birth-year conflict between registry and DEMOGRAPHIC
-# (HL_DX_DOB_CONFLICT_SWITCH); flagged patients use the first HL diagnosis-code date.
+# D02 (decided 2026-12-18, option B): birth-year conflict between registry and DEMOGRAPHIC is reported, no
+# rule applied (HL_DX_DOB_CONFLICT_SWITCH off by default); flagged patients take the registry HL date.
+# With the switch "on" they use the first HL diagnosis-code date (Phase 219 behaviour).
 dob_rec_219 <- hl_dx_dob_conflict_records()
 dob_conf_ids_219 <- age_tr_demo_dob_conflict_ids(dob_rec_219)
 message(glue("  tr_demo_dob_conflict patients: {fmt_sup(length(dob_conf_ids_219))}; HL_DX_DOB_CONFLICT_SWITCH = {HL_DX_DOB_CONFLICT_SWITCH}"))

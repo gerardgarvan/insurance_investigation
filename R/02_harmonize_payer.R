@@ -256,7 +256,8 @@ if (HL_DX_DATE_RULE == "new") {
     stop("[R02] EMM workbook missing (R219_TR_BOTH_EMM / CONFIG$tr_review_dir): ", TR_BOTH_EMM_PATH)
   emm_dec_02 <- hl_dx_decisions_from_emm(openxlsx::read.xlsx(TR_BOTH_EMM_PATH, sheet = HLDX_EMM_SHEET))
 }
-# Proposed rule (pending team confirmation): tr_demo_dob_conflict patients use the first HL code date.
+# D02 (decided 2026-12-18, option B): tr_demo_dob_conflict patients are reported, no rule applied; they take
+# the registry HL date. HL_DX_DOB_CONFLICT_SWITCH is off by default ("on" = first HL code date).
 dob_conf_ids_02 <- age_tr_demo_dob_conflict_ids(hl_dx_dob_conflict_records())
 first_dx <- resolve_hl_dx_date(dx_dates, tr_rec, ICD_CODES$tr_hl_histology,
                                decisions = emm_dec_02, rule = HL_DX_DATE_RULE,

@@ -5045,13 +5045,15 @@ BV_CONSOLIDATION_SCT_WINDOW_DAYS <- 90L
 # ------------------------------------------------------------------------------
 HL_DX_DATE_RULE <- tolower(Sys.getenv("R219_HL_DX_DATE_RULE", "new"))
 stopifnot(HL_DX_DATE_RULE %in% c("new", "old"))
-# HL_DX_DOB_CONFLICT_SWITCH (env R219_DOB_CONFLICT, "on" default / "off"): PROPOSED RULE, pending team
-#   confirmation. "on": a patient flagged tr_demo_dob_conflict (a TR1 / TR2 birth year more than one year
-#   from the unmasked DEMOGRAPHIC birth year; TR3 and masked years skipped) does not take a registry
-#   diagnosis date; the first HL diagnosis-code date is used (path dob_conflict_first_code). The patient
-#   stays in the cohort. "off": registry dates as before. See resolve_hl_dx_date(), utils_age_masking.R.
+# HL_DX_DOB_CONFLICT_SWITCH (env R219_DOB_CONFLICT, "off" default / "on"): D02 decided option B
+#   (GG, 2026-12-18): OFF by default. A patient flagged tr_demo_dob_conflict (a TR1 / TR2 birth year more
+#   than one year from the unmasked DEMOGRAPHIC birth year; TR3 and masked years skipped) is reported,
+#   no rule applied: stays in the cohort and takes the registry HL date like any other registry patient.
+#   Age comes from the DEMOGRAPHIC birth date. "on" (kept, not default): the flagged patient does not
+#   take a registry diagnosis date; the first HL diagnosis-code date is used (path
+#   dob_conflict_first_code), exactly as Phase 219 produced. See resolve_hl_dx_date(), utils_age_masking.R.
 HL_DX_DOB_CONFLICT_SWITCH <- {
-  v <- tolower(Sys.getenv("R219_DOB_CONFLICT", "on"))
+  v <- tolower(Sys.getenv("R219_DOB_CONFLICT", "off"))
   stopifnot(v %in% c("on", "off"))
   v == "on"
 }

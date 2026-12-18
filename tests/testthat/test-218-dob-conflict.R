@@ -1,4 +1,4 @@
-# Phase 218 addition: registry age cleaning and tr_demo_dob_conflict (proposed rule). Synthetic data only.
+# Phase 218 addition: registry age cleaning and tr_demo_dob_conflict (reported, no rule applied; D02 option B). Synthetic data only.
 source(file.path(here::here(), "R", "utils", "utils_age_masking.R"), local = TRUE)
 
 test_that("registry age: negative and above 120 (other than 200 / 999) are missing; 90-120 capped at 90", {
