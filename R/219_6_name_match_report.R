@@ -108,6 +108,14 @@ prep_detail <- function(d) {
     mutate(date = as_day(treatment_date), key = paste(patient_id, treatment_type, as.character(as_day(treatment_date)), triggering_code, sep = "\r"))
 }
 d0 <- prep_detail(d0); d1 <- prep_detail(d1)
+PSEUDO_TYPES <- c("Death", "HL Diagnosis")     # pseudo-rows; checked on their own, not as treatment types
+# Task 3.5 (am_Q): Phase 204 name-tier rows of the three own-label drugs, typed Chemotherapy before, move to the drug's own
+# label. A moved row is verified row for row (same patient, date and code; the own label after; gone from Chemotherapy) and
+# is then a type move: not a loss and not an added row.
+mv <- name_match_type_moves(d0, d1)
+d1n <- d1[!mv$moved_post, , drop = FALSE]      # post-fix rows without the moved rows: used wherever "what the fix adds" is measured
+message(glue("[219.6] type move (name-tier rows of the three own-label drugs, Chemotherapy -> own label): candidates {supp_cell(mv$candidates)}, ",
+             "moved {supp_cell(mv$moved)}, not moved {supp_cell(mv$unmoved)}"))
 
 # ---- DuckDB: MED_ADMIN rows (for rules 4-7 and partner) and ENCOUNTER SOURCE counts (patient partner) -----------------------
 ma_fields <- NULL; ma <- NULL; enc <- NULL
@@ -145,33 +153,101 @@ message(glue("[219.6] name-first (all types): name rows {supp_cell(cn$name_rows)
              "zero dose dropped {supp_cell(cn$zero_dose_dropped)}; added rows {supp_cell(cn$emitted_rows)}"))
 
 # ---- Section 2: stopping checks (evaluated now, enforced after the workbook is written) ------------------------------------
+# Every check carries its observed counts (suppressed) in `detail`, pass or fail; the console prints them too.
+# Real treatment types are checked apart from the Death and HL Diagnosis pseudo-rows.
 chk <- list()
 add_chk <- function(check, ok, detail = "") chk[[length(chk) + 1L]] <<- tibble(check = check, result = if (isTRUE(ok)) "pass" else "FAIL", detail = detail)
-miss_rows <- sum(!d0$key %in% d1$key)
-add_chk("no pre-fix detail row is missing afterwards", miss_rows == 0L)
-tt0 <- unique(paste(d0$patient_id, d0$treatment_type)); tt1 <- unique(paste(d1$patient_id, d1$treatment_type))
-add_chk("no patient loses a treatment type", all(tt0 %in% tt1))
-added_key <- setdiff(d1$key, d0$key)
-added <- d1[d1$key %in% added_key, , drop = FALSE]
+print_chk <- function(df) for (i in seq_len(nrow(df)))
+  message(sprintf("[219.6 QC] %s | %s%s", df$result[i], df$check[i], if (nzchar(df$detail[i])) paste0("
+            observed: ", df$detail[i]) else ""))
+# parts_txt: "total n; part n; part n". The total is not printed beside its parts when a part is 1-10 (it would reveal it).
+parts_txt <- function(total, parts) {
+  small <- vapply(parts, function(x) x >= 1 && x <= 10, logical(1))
+  paste(c(paste0("total ", if (any(small)) SUPP_WORD else supp_cell(total)),
+          paste0(names(parts), " ", vapply(parts, supp_cell, character(1)))), collapse = "; ")
+}
+by_type_txt <- function(types) {
+  tb <- table(types)
+  paste(names(tb), vapply(as.integer(tb), supp_cell, character(1)), collapse = ", ")
+}
+REAL0 <- !d0$treatment_type %in% PSEUDO_TYPES
+REAL1 <- !d1$treatment_type %in% PSEUDO_TYPES
+
+# real treatment rows and types
+miss_idx <- which(REAL0 & !d0$key %in% d1$key & !mv$moved_pre)
+add_chk("real treatment types: no pre-fix detail row is missing afterwards (type-moved rows excepted, verified below)",
+        length(miss_idx) == 0L,
+        paste0("pre-fix real rows ", supp_cell(sum(REAL0)), "; missing after: ", supp_cell(length(miss_idx)),
+               " rows, ", supp_cell(npat(d0$patient_id[miss_idx])), " patients",
+               if (length(miss_idx)) paste0("; by type: ", by_type_txt(d0$treatment_type[miss_idx])) else ""))
+keep0 <- REAL0 & !mv$moved_pre
+tt0 <- unique(paste(d0$patient_id[keep0], d0$treatment_type[keep0], sep = "\r"))
+tt1 <- unique(paste(d1$patient_id[REAL1], d1$treatment_type[REAL1], sep = "\r"))
+lost_pair <- tt0[!tt0 %in% tt1]
+add_chk("real treatment types: no patient loses a treatment type (a type whose rows all moved to the drug's own label is a move)",
+        length(lost_pair) == 0L,
+        paste0("patient x type pairs before ", supp_cell(length(tt0)), "; lost: ", supp_cell(length(lost_pair)),
+               if (length(lost_pair)) paste0("; by type: ", by_type_txt(sub("^.*\r", "", lost_pair))) else ""))
+
+# Death pseudo-rows: a lost row must be a death the rule now ignores because the fix added a later treatment date
+dl <- name_match_death_loss(d0, d1, TX_TYPES)
+dth_note <- ""
+if (!is.na(pins$post_death$path) && dl$lost_patients > 0L) {
+  dd1x <- vroom::vroom(pins$post_death$path, col_types = vroom::cols(.default = "c"), show_col_types = FALSE)
+  if (all(c("ID", "ignored_last_trt_14") %in% names(dd1x)))
+    dth_note <- paste0("; of the patients with a lost Death row, ignored in the R/219_3 status file after the fix: ",
+                       supp_cell(sum(unique(dl$rows$patient_id) %in% dd1x$ID[isT(dd1x$ignored_last_trt_14)])))
+}
+add_chk("Death rows: every Death row lost is a death the configured rule now ignores because the fix added a later treatment date",
+        dl$unexplained == 0L,
+        paste0("Death rows before ", supp_cell(sum(d0$treatment_type == "Death")), ", after ", supp_cell(sum(d1$treatment_type == "Death")),
+               "; lost rows (", supp_cell(dl$lost_patients), " patients): ",
+               parts_txt(dl$lost, c(`explained by the death rule` = dl$explained, `not explained` = dl$unexplained)),
+               "; rule basis ", DEATH_RULE_BASIS, ", grace ", DEATH_RULE_GRACE_DAYS, " days", dth_note))
+hl0 <- d0$key[d0$treatment_type == "HL Diagnosis"]; hl1 <- d1$key[d1$treatment_type == "HL Diagnosis"]
+add_chk("HL Diagnosis rows are identical before and after", setequal(hl0, hl1) && length(hl0) == length(hl1),
+        paste0("HL Diagnosis rows before ", supp_cell(length(hl0)), ", after ", supp_cell(length(hl1)),
+               "; in one but not the other: ", supp_cell(length(setdiff(hl0, hl1)) + length(setdiff(hl1, hl0)))))
+
+# the type move itself (both switches on)
+if (DRUG_OWN_LABELS_SWITCH && MEDADMIN_NAME_MATCH_SWITCH) {
+  add_chk("type move: every pre-fix Chemotherapy name-tier row of brentuximab, nivolumab or pembrolizumab carries the drug's own label afterwards",
+          mv$unmoved == 0L,
+          paste0("candidate rows ", supp_cell(mv$candidates), "; moved ", supp_cell(mv$moved), "; not moved ", supp_cell(mv$unmoved)))
+  nm1 <- d1[startsWith(ifelse(is.na(d1$triggering_code), "", d1$triggering_code), "NAME:") & d1$treatment_type == "Chemotherapy", , drop = FALSE]
+  n_left <- sum(!is.na(own_label_of_name_code(nm1$triggering_code)))
+  add_chk("type move: after the fix no Chemotherapy row carries a NAME: code of one of the three own-label drugs",
+          n_left == 0L, paste0("Chemotherapy rows with such a code after: ", supp_cell(n_left)))
+}
+
+added_key <- setdiff(d1n$key, d0$key)
+added <- d1n[d1n$key %in% added_key, , drop = FALSE]
+n_added_other <- sum(!startsWith(ifelse(is.na(added$triggering_code), "", added$triggering_code), "NAME:"))
 add_chk("every added detail row is a MED_ADMIN name-identified row (triggering_code NAME:<drug>)",
-        all(startsWith(added$triggering_code, "NAME:")))
-old_name0 <- d0 |> filter(startsWith(triggering_code, "NAME:"))
-add_chk("rows of the existing name tier (NAME: before the fix) are all still captured", all(old_name0$key %in% d1$key))
+        n_added_other == 0L,
+        paste0("added rows ", supp_cell(nrow(added)), "; not NAME: ", supp_cell(n_added_other)))
+old_name0 <- startsWith(ifelse(is.na(d0$triggering_code), "", d0$triggering_code), "NAME:")
+old_missing <- sum(old_name0 & !d0$key %in% d1$key & !mv$moved_pre)
+add_chk("rows of the existing name tier (NAME: before the fix) are all still captured (type-moved rows count as captured)",
+        old_missing == 0L,
+        paste0("NAME: rows before ", supp_cell(sum(old_name0)), "; not captured after: ", supp_cell(old_missing)))
 if (DRUG_OWN_LABELS_SWITCH) {
   rel <- apply_own_drug_type(d1$treatment_type, d1$triggering_code)
+  bad_rel <- sum(rel != d1$treatment_type, na.rm = TRUE)
   add_chk("own-label invariant: no detail row typed Immunotherapy carries a brentuximab / nivolumab / pembrolizumab code (code tier)",
-          all(rel == d1$treatment_type, na.rm = TRUE))
+          bad_rel == 0L, paste0("rows failing: ", supp_cell(bad_rel)))
   imm <- d1[d1$treatment_type %in% "Immunotherapy", , drop = FALSE]
   dn <- tolower(ifelse(is.na(imm$drug_name), "", imm$drug_name))
-  add_chk("own-label invariant: no Immunotherapy row names one of the three own-label drugs",
-          !any(grepl("brentuximab|nivolumab|opdivo|pembrolizumab|keytruda", dn)))
+  bad_imm <- sum(grepl("brentuximab|nivolumab|opdivo|pembrolizumab|keytruda", dn))
+  add_chk("own-label invariant: no Immunotherapy row names one of the three own-label drugs", bad_imm == 0L,
+          paste0("Immunotherapy rows ", supp_cell(nrow(imm)), "; rows failing: ", supp_cell(bad_imm)))
   g1_dn <- tolower(ifelse(is.na(g1$drug_names), "", g1$drug_names))
   n_three <- (grepl("brentuximab", g1_dn)) + (grepl("nivolumab|opdivo", g1_dn)) + (grepl("pembrolizumab|keytruda", g1_dn))
   add_chk("no episode names more than one of the three own-label drugs", !any(n_three > 1L),
           paste0("episodes failing: ", supp_cell(sum(n_three > 1L))))
 }
 chk_df <- bind_rows(chk)
-print(as.data.frame(chk_df[, c("check", "result")]), row.names = FALSE)
+print_chk(chk_df)
 
 # ---- Sheet A: detail rows and patients by treatment type, and by partner -------------------------------------------------------
 cnt_type <- function(d, ty) tibble(treatment_type = ty,
@@ -235,7 +311,7 @@ first_last <- function(d) d |> filter(treatment_type %in% TX_TYPES, !is.na(date)
   summarise(first = min(date), last = max(date), .groups = "drop")
 fl0 <- first_last(d0); fl1 <- first_last(d1)
 ty0 <- unique(paste(d0$patient_id[d0$treatment_type %in% TX_TYPES], d0$treatment_type[d0$treatment_type %in% TX_TYPES]))
-ty1 <- d1 |> filter(treatment_type %in% TX_TYPES) |> distinct(patient_id, treatment_type)
+ty1 <- d1n |> filter(treatment_type %in% TX_TYPES) |> distinct(patient_id, treatment_type)
 gain_type_ids <- unique(ty1$patient_id[!paste(ty1$patient_id, ty1$treatment_type) %in% ty0 & ty1$patient_id %in% tr0])
 dr_pairs <- function(d) { x <- d |> filter(treatment_type %in% TX_TYPES, !is.na(drug_name), nzchar(trimws(drug_name))) |>
     tidyr::separate_rows(drug_name, sep = "[,;]") |> mutate(drug = canonicalize_drug_name(trimws(drug_name))) |> distinct(patient_id, drug)
@@ -352,6 +428,85 @@ sheet_I <- list(`Rule counts (recomputed from MED_ADMIN with the production func
                 `Rule 5: name and code name different treatment drugs, by pair (top 40)` = as.data.frame(I2),
                 `Detail rows added in the Gantt detail file, by treatment type` = as.data.frame(d_added_by_type))
 
+# ---- Sheet J: patients whose first chemotherapy episode was ABVD before the fix and is not after (am_Q Task 2) -------------------------
+# Measured on the Gantt (episode_number, episode_start, episode_stop, abvd_class, drug_names), the same fields R/205 uses.
+# What produces the R/205 figures (read from R/205_lot_output.R lines 262-300 and 372-405):
+#  * R/205 matches a baseline and a current episode on (patient_id, treatment_type, episode_number, episode_start). A drug captured
+#    earlier can put a new episode before an ABVD episode (its episode_number goes up by one) or move the ABVD episode's start
+#    date; the key then matches nothing. The unmatched baseline episode keeps class_205 = NA and, because the drug set printed
+#    is read from the current file by the same key, drug set "(none)": the row prints as "ABVD -> (blank)" with set "(none)".
+#  * first_chemo_abvd in R/205 takes the class of the earliest-starting chemotherapy row of the merged table. When a new earlier
+#    episode (or an episode with a moved start) is the earliest row, that row's class is not ABVD, AVD or JCODE_ABVD, so the
+#    patient leaves first_chemo_abvd. When an added drug turns ABVD into ABVD_PLUS the class also leaves the list. ever_abvd is
+#    a drug-component flag, so it rises as drugs are captured while first_chemo_abvd falls.
+# The sheet counts which of these happens on the real pins.
+J_COLS <- c("patient_id", "treatment_type", "episode_number", "episode_start", "episode_stop", "abvd_class", "drug_names")
+sheet_J <- list()
+supp_split <- function(n) {     # one-way split: when exactly one cell is 1-10 the smallest shown cell is hidden too
+  d <- supp_cell(n); small <- n >= 1 & n <= 10
+  if (sum(small) == 1L) { cand <- which(!small & n > 0); if (length(cand)) d[cand[which.min(n[cand])]] <- SUPP_WORD }
+  d
+}
+if (all(J_COLS %in% names(g0)) && all(J_COLS %in% names(g1))) {
+  chemo_eps <- function(g) g |> filter(treatment_type == "Chemotherapy") |>
+    transmute(patient_id, num = suppressWarnings(as.integer(episode_number)), start = as_day(episode_start), stop = as_day(episode_stop),
+              cls = ifelse(is.na(abvd_class) | !nzchar(abvd_class), "(blank)", abvd_class), drugs = drug_names)
+  c0 <- chemo_eps(g0); c1 <- chemo_eps(g1)
+  first_ep <- function(x) x |> filter(!is.na(start)) |> arrange(patient_id, start, num) |> distinct(patient_id, .keep_all = TRUE)
+  tok <- function(x) { t <- trimws(unlist(strsplit(ifelse(is.na(x), "", x), "[,;]"))); t <- t[nzchar(t)]; unique(canonicalize_drug_name(t)) }
+  f0 <- first_ep(c0) |> filter(cls %in% ABVD_CLS)
+  f1 <- first_ep(c1)
+  jj <- inner_join(f0, f1, by = "patient_id", suffix = c("0", "1")) |> filter(!cls1 %in% ABVD_CLS)
+  n_first0 <- nrow(f0)
+  jj$moved <- ifelse(jj$start1 != jj$start0, "first episode starts earlier", "same start date")
+  jj$added <- unname(Map(function(a, b) setdiff(tok(b), tok(a)), jj$drugs0, jj$drugs1))
+  jj$n_added <- lengths(jj$added)
+  J1 <- as.data.frame(count(jj, `regimen label now` = cls1, `first episode start` = moved, name = "patients"))
+  J1 <- rbind(data.frame(`regimen label now` = "all patients", `first episode start` = "", patients = supp_cell(nrow(jj)), check.names = FALSE),
+              transform(J1, patients = supp_split(patients)))
+  # which added drug: one row per (patient, drug); a patient with two added drugs is in two rows (no total printed)
+  jd <- tibble(patient_id = rep(jj$patient_id, jj$n_added), drug = as.character(unlist(jj$added) %||% character(0))) |> distinct()
+  dcnt <- count(jd, drug, name = "patients") |> arrange(desc(patients))
+  big <- dcnt |> filter(patients >= 11L)
+  rest_ids <- unique(jd$patient_id[!jd$drug %in% big$drug])
+  J2 <- data.frame(`added drug (in the first episode now, not before)` = c(big$drug, "all other added drugs pooled (each fewer than 11 patients)", "no drug added (same drug set)"),
+                   `patients (a patient with two added drugs appears twice)` = c(vapply(big$patients, supp_cell, character(1)), supp_cell(length(rest_ids)), supp_cell(sum(jj$n_added == 0L))),
+                   check.names = FALSE, stringsAsFactors = FALSE)
+  # pre-fix ABVD-family episodes: overlapped by a post-fix episode of the same patient? and does R/205's key still match?
+  a0 <- c0 |> filter(cls %in% ABVD_CLS)
+  ov <- function(i) { p <- c1[c1$patient_id == a0$patient_id[i], , drop = FALSE]; any(p$start <= a0$stop[i] & p$stop >= a0$start[i], na.rm = TRUE) }
+  has_ov <- vapply(seq_len(nrow(a0)), ov, logical(1))
+  k4 <- function(x) paste(x$patient_id, x$num, as.character(x$start), sep = "\r")
+  key_ok <- k4(a0) %in% k4(c1)
+  same_start <- paste(a0$patient_id, as.character(a0$start), sep = "\r") %in% paste(c1$patient_id, as.character(c1$start), sep = "\r")
+  reason <- ifelse(key_ok, "R/205 key matches (patient, episode_number, start)",
+            ifelse(same_start, "same start date, different episode_number (an earlier episode was added)",
+            ifelse(has_ov, "overlapping episode with a different start date (start moved)", "no overlapping episode after the fix")))
+  J3a <- data.frame(measure = c("pre-fix ABVD, AVD or JCODE_ABVD chemotherapy episodes", "of these, with no post-fix episode of the same patient overlapping their dates (expected 0)"),
+                    episodes = supp_cell(c(nrow(a0), sum(!has_ov))), stringsAsFactors = FALSE)
+  if (any(!has_ov)) {
+    nov <- a0[!has_ov, , drop = FALSE]
+    rs <- ifelse(!nov$patient_id %in% c1$patient_id, "patient has no chemotherapy episode after the fix", "chemotherapy episodes exist after the fix, none overlapping")
+    tb <- table(rs)
+    J3a <- rbind(J3a, data.frame(measure = paste0("  not overlapped: ", names(tb)), episodes = supp_split(as.integer(tb)), stringsAsFactors = FALSE))
+  }
+  tr_ <- table(factor(reason, levels = c("R/205 key matches (patient, episode_number, start)", "same start date, different episode_number (an earlier episode was added)",
+                                          "overlapping episode with a different start date (start moved)", "no overlapping episode after the fix")))
+  J3b <- data.frame(`pre-fix ABVD-family episode: does R/205's matching key still find it after the fix?` = names(tr_), episodes = supp_split(as.integer(tr_)),
+                    check.names = FALSE, stringsAsFactors = FALSE)
+  # patients whose first chemotherapy episode left the ABVD family, and the same count for R/205's own measure
+  J0 <- data.frame(measure = c("patients whose first chemotherapy episode was ABVD, AVD or JCODE_ABVD before the fix",
+                               "of these, first episode is not ABVD, AVD or JCODE_ABVD after the fix"),
+                   patients = supp_split(c(n_first0, nrow(jj)))[1:2], stringsAsFactors = FALSE)
+  sheet_J <- list(`First chemotherapy episode ABVD before the fix (Gantt abvd_class), counts` = J0,
+                  `Not ABVD after: regimen label now by whether the first episode's start date moved` = J1,
+                  `Not ABVD after: which drug was added to the first episode (top drugs, 11 or more patients; the rest pooled)` = J2,
+                  `Pre-fix ABVD-family episodes: overlap with a post-fix episode` = J3a,
+                  `Pre-fix ABVD-family episodes: R/205 matching key (why "ABVD -> (blank)" with drug set "(none)" appears)` = J3b)
+} else {
+  sheet_J <- list(`First-chemo ABVD` = data.frame(note = paste0("Gantt columns missing; available (post): ", paste(names(g1), collapse = ", "))))
+}
+
 # ---- internal patient list ----------------------------------------------------------------------------------------------------------------------------------------
 dir.create(here::here("output", "internal"), recursive = TRUE, showWarnings = FALSE)
 int_csv <- here::here("output", "internal", glue("name_match_patients_{RUN_DATE}.csv"))
@@ -366,14 +521,15 @@ ign <- suppressWarnings(system2("git", c("-C", shQuote(here::here()), "check-ign
                                 stdout = FALSE, stderr = FALSE))
 internal_ignored <- identical(as.integer(ign), 0L)
 message(glue("[219.6] internal list written: output/internal/{basename(int_csv)} ({nrow(internal)} rows); git-ignored: {internal_ignored}"))
-add_chk("internal list is git-ignored", internal_ignored)
-add_chk("moved to treated = treated after minus treated before (nobody leaves)", length(moved_ids) == length(tr1) - length(tr0))
+add_chk("internal list is git-ignored", internal_ignored, paste0("patients in the internal list: ", supp_cell(nrow(internal))))
+add_chk("moved to treated = treated after minus treated before (nobody leaves)", length(moved_ids) == length(tr1) - length(tr0),
+        paste0("treated before ", supp_cell(length(tr0)), "; treated after ", supp_cell(length(tr1)), "; untreated to treated ", supp_cell(length(moved_ids))))
 chk_df <- bind_rows(chk)
 
 # ---- no displayed count of 1-10 anywhere in the aggregate workbook -----------------------------------------------------------------------------------------------
 as_blocks <- function(x) if (is.data.frame(x)) list(x) else x
 display <- c(as_blocks(sheet_A), as_blocks(sheet_B), as_blocks(sheet_C), as_blocks(sheet_D), as_blocks(sheet_E),
-             as_blocks(sheet_F), as_blocks(sheet_G), as_blocks(sheet_H), as_blocks(sheet_I))
+             as_blocks(sheet_F), as_blocks(sheet_G), as_blocks(sheet_H), as_blocks(sheet_I), as_blocks(sheet_J))
 bad_cell <- function(df) any(vapply(as.data.frame(df), function(col) {
   if (is.numeric(col)) any(col >= 1 & col <= 10, na.rm = TRUE) else any(grepl("^\\s*([1-9]|10)\\s*$", as.character(col)))
 }, logical(1)))
@@ -384,7 +540,7 @@ pin_line <- function(p) glue("{p$path}; pinned = {p$pinned}")
 key <- tibble(
   item = c("script", "run date", "stage", "pin: pre-fix gantt", "pin: pre-fix detail", "pin: pre-fix stage2", "pin: post-fix gantt",
            "pin: post-fix detail", "pin: post-fix stage2", "pin: pre-fix death status", "pin: post-fix death status", "cohort",
-           "name-identified row", "rules", "partner", "episode match (sheet E)", "stopping checks", "suppression", "colours"),
+           "name-identified row", "rules", "partner", "episode match (sheet E)", "sheet J", "type move (am_Q 3.5)", "stopping checks", "suppression", "colours"),
   value = c("R/219_6_name_match_report.R (helpers R/utils/utils_treatment.R medadmin_name_first_hits, R/utils/utils_uncoded_admin.R)", RUN_DATE,
             "Phase 219.6 stage 2: before / after comparison of the name-first rule (MEDADMIN_NAME_MATCH_SWITCH)",
             pin_line(pins$pre_gantt), pin_line(pins$pre_detail), pin_line(pins$pre_stage2), pin_line(pins$post_gantt),
@@ -396,7 +552,9 @@ key <- tibble(
             "1: name first when no usable code; 4: exactly-zero dose left out for newly captured rows, missing dose kept; 5: usable code naming another treatment drug keeps the code result; 6: one row per drug; 7: patient + drug + date already on file is not added. Counts on sheet I are recomputed from MED_ADMIN with the same production function",
             "most common non-blank ENCOUNTER SOURCE per patient (R/169 rule, assign_primary_source with no R/169 input); sheet A third block uses the MED_ADMIN row's own SOURCE",
             "episodes are matched on patient_id, treatment_type and episode_start; episodes without a match print against '(no matching episode ...)'",
-            "see QC sheet; the script stops after the workbook is written if any check fails",
+            "Gantt abvd_class, episode_number, episode_start / episode_stop and drug_names, pre-fix and post-fix pins: patients whose first chemotherapy episode was ABVD, AVD or JCODE_ABVD and is not after, by label now, by whether the start moved and by added drug; pre-fix ABVD-family episodes with no overlapping post-fix episode; R/205's matching key (patient, episode_number, start)",
+            "Phase 204 name-tier rows of brentuximab, nivolumab and pembrolizumab were typed Chemotherapy; with R2195_OWN_LABELS and R2196_NAME_MATCH on they take the drug's own label. Verified row for row (patient, date, code); a moved row is a type move, not a loss and not an added row. The Death rule check, HL Diagnosis check and real-type checks are separate (QC sheet, with observed counts)",
+            "see QC sheet (observed counts for every check); the script stops after the workbook is written if any check fails",
             "counts 1-10 shown <11. Where before + added = after is printed, a hidden small 'added' also hides 'after' ('suppressed'). Sheets print no other totals of their parts",
             "UF blue #0021A5 headers, orange #FA4616 KEY header, Arial"))
 stopifnot("[R219.6] KEY item and value lengths differ" = length(key$item) == length(key$value))
@@ -426,7 +584,7 @@ write_sheet <- function(nm, x) {
 }
 sheets <- list(KEY = key, A_detail_by_type_partner = sheet_A, B_patients_per_drug = sheet_B, C_treated_untreated = sheet_C,
                D_date_shifts = sheet_D, E_regimen = sheet_E, F_line_of_therapy = sheet_F, G_death_rule = sheet_G,
-               H_three_flags = sheet_H, I_rule_counts = sheet_I, QC = chk_df)
+               H_three_flags = sheet_H, I_rule_counts = sheet_I, J_first_chemo_abvd = sheet_J, QC = chk_df)
 for (sn in names(sheets)) write_sheet(sn, sheets[[sn]])
 stopifnot("[R219.6] sheet(s) with no data rows before saving" = all(rows_written >= 1L))
 dir.create(here::here("output"), showWarnings = FALSE)
@@ -444,8 +602,9 @@ cat("[219.6] --- sheet H: three flags ---\n")
 print(as.data.frame(H), row.names = FALSE)
 cat("[219.6] --- sheet I: rule counts ---\n")
 print(as.data.frame(I1), row.names = FALSE)
-cat("[219.6] --- QC ---\n")
-print(as.data.frame(chk_df[, c("check", "result")]), row.names = FALSE)
+cat("[219.6] --- QC (check, result, observed counts) ---\n")
+print_chk(chk_df)
 
+if (any(chk_df$result == "FAIL")) message("[219.6] FAILED: ", paste(chk_df$check[chk_df$result == "FAIL"], collapse = " | "))
 stopifnot("[R219.6] a stopping check failed (see QC sheet)" = !any(chk_df$result == "FAIL"))
 message("[219.6] REPORT COMPLETE")

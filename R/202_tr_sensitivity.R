@@ -5,7 +5,7 @@
 # Purpose:
 #   Tumor-registry treatment sensitivity analysis.
 #   Compares registry first-course treatment fields against Gantt pipeline
-#   capture for TR-HL patients in gantt_episodes_180 (denominator approx 600).
+#   capture for TR-HL patients in gantt_episodes_180 (denominator 721 on 2026-12-18, Gantt cohort-only since Phase 213).
 #   Reports sensitivity by treatment type, SOURCE (UFH/ORL/TMH), and diagnosis year;
 #   reverse (PPV-direction) agreement; date-difference distribution.
 #   The 121 TR-HL patients outside confirmed_hl_cohort.rds are reported as
@@ -270,13 +270,19 @@ pop_footnote_ids <- setdiff(tr_hl_ids, gantt_pt_ids)
 
 n_denom    <- nrow(pop_denom)
 n_footnote <- length(pop_footnote_ids)
-message(glue("  Denominator (in gantt + TR-HL): {n_denom} patients (expected approx 600)"))
-message(glue("  Footnote (TR-HL not in gantt):  {n_footnote} patients (expected 121)"))
+# Expectations follow the current design: the Gantt has been cohort-only since Phase 213, so every TR-HL patient in the
+# cohort is in the Gantt (HiPerGator 2026-12-18: denominator 721, footnote 0). The older figures (approx 600 and 121) came
+# from the pre-213 Gantt that held non-cohort patients. The checks stay: a footnote above 0 means a TR-HL patient is
+# outside the Gantt, which is no longer expected.
+EXPECT_DENOM_RANGE <- c(650L, 800L)
+EXPECT_FOOTNOTE    <- 0L
+message(glue("  Denominator (in gantt + TR-HL): {n_denom} patients (expected {EXPECT_DENOM_RANGE[1]}-{EXPECT_DENOM_RANGE[2]}, 721 on 2026-12-18)"))
+message(glue("  Footnote (TR-HL not in gantt):  {n_footnote} patients (expected {EXPECT_FOOTNOTE}; Gantt is cohort-only since Phase 213)"))
 
-if (n_denom < 500L || n_denom > 700L)
-  warning(glue("R202: denominator {n_denom} outside expected 500-700 range — verify inputs"))
-if (n_footnote < 100L || n_footnote > 150L)
-  warning(glue("R202: footnote count {n_footnote} outside expected 100-150 range — verify inputs"))
+if (n_denom < EXPECT_DENOM_RANGE[1] || n_denom > EXPECT_DENOM_RANGE[2])
+  warning(glue("R202: denominator {n_denom} outside expected {EXPECT_DENOM_RANGE[1]}-{EXPECT_DENOM_RANGE[2]} range — verify inputs"))
+if (n_footnote != EXPECT_FOOTNOTE)
+  warning(glue("R202: footnote count {n_footnote} differs from expected {EXPECT_FOOTNOTE} — verify inputs"))
 
 # --- SECTION 5: GANTT FIRST-EPISODE DATES PER PATIENT -----------------------
 message("=== Section 5: Gantt first-episode dates per patient x treatment type ===")

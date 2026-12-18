@@ -197,3 +197,76 @@ ua_resolve_all_names <- function(raw, vocab, type_map) {
   if (!length(out)) return(empty)
   do.call(rbind, out)
 }
+
+# ==============================================================================
+# Phase 219.6 follow-up (am_Q): checks used by R/219_6_name_match_report.R and R/tools/run_2196_hpg.R.
+# Pure functions on data frames (no database, no files except detail_shows_name_first_fix).
+# ==============================================================================
+
+#' Own label a "NAME:<drug>" code stands for, or NA (also NA when either switch is off).
+own_label_of_name_code <- function(code) {
+  code <- ifelse(is.na(code), "", as.character(code))
+  lab <- apply_own_drug_type(rep("Immunotherapy", length(code)), code)
+  ifelse(startsWith(code, "NAME:") & lab != "Immunotherapy", lab, NA_character_)
+}
+
+#' Row-for-row check of the Task 3.5 type move: Phase 204 name-tier rows of the three own-label drugs, typed
+#' Chemotherapy before, carry the drug's own label after. d0 / d1: patient_id, treatment_type, date (Date),
+#' triggering_code. A before row counts as moved only when the same patient, date and code exists after under the
+#' expected own label and no longer exists under Chemotherapy.
+#' @return list(candidates, moved, unmoved, moved_pre (lgl per d0 row), moved_post (lgl per d1 row))
+name_match_type_moves <- function(d0, d1) {
+  k3 <- function(d) paste(d$patient_id, as.character(d$date), ifelse(is.na(d$triggering_code), "", d$triggering_code), sep = "\r")
+  lab0 <- own_label_of_name_code(d0$triggering_code)
+  cand <- which(!is.na(lab0) & d0$treatment_type == "Chemotherapy")
+  k0 <- k3(d0)[cand]
+  k1 <- k3(d1)
+  typed1 <- paste(k1, d1$treatment_type, sep = "\r")
+  want <- paste(k0, lab0[cand], sep = "\r")
+  ok <- want %in% typed1 & !paste(k0, "Chemotherapy", sep = "\r") %in% typed1
+  moved_pre <- logical(nrow(d0)); moved_pre[cand[ok]] <- TRUE
+  list(candidates = length(cand), moved = sum(ok), unmoved = sum(!ok),
+       moved_pre = moved_pre, moved_post = typed1 %in% want[ok])
+}
+
+#' Death pseudo-rows present before and absent after, and whether each is explained by the death rule.
+#' A lost Death row is explained when, after the fix, the patient's last treatment date (types tx_types) is 14 or more
+#' days (DEATH_RULE_GRACE_DAYS; inclusive per DEATH_RULE_INCLUSIVE) after that death date, before the fix it was not,
+#' and the last treatment date moved later (so a date the fix added is the cause). Only the "last_treatment" basis
+#' can be judged from the detail file; any other basis leaves every lost row unexplained.
+#' d0 / d1: patient_id, treatment_type, date (Date), key. d1 should have type moves reverted (see name_match_type_moves).
+#' @return list(lost, explained, unexplained, lost_patients, unexplained_patients, rows = data.frame)
+name_match_death_loss <- function(d0, d1, tx_types, grace = DEATH_RULE_GRACE_DAYS, inclusive = DEATH_RULE_INCLUSIVE,
+                                  basis = DEATH_RULE_BASIS, death_type = "Death") {
+  dth <- d0[d0$treatment_type == death_type, , drop = FALSE]
+  lost <- dth[!dth$key %in% d1$key, , drop = FALSE]
+  last_of <- function(d, ids) {
+    x <- d[d$treatment_type %in% tx_types & !is.na(d$date) & d$patient_id %in% ids, , drop = FALSE]
+    if (nrow(x) == 0L) return(setNames(rep(as.Date(NA), length(ids)), ids))
+    m <- tapply(as.numeric(x$date), x$patient_id, max)
+    setNames(as.Date(unname(m[ids]), origin = "1970-01-01"), ids)
+  }
+  ign <- function(gap) !is.na(gap) & (if (isTRUE(inclusive)) gap >= grace else gap > grace)
+  ids <- unique(lost$patient_id)
+  pre_last <- last_of(d0, ids); post_last <- last_of(d1, ids)
+  gap0 <- as.numeric(pre_last[lost$patient_id] - lost$date)
+  gap1 <- as.numeric(post_last[lost$patient_id] - lost$date)
+  later <- is.na(pre_last[lost$patient_id]) | (!is.na(post_last[lost$patient_id]) & post_last[lost$patient_id] > pre_last[lost$patient_id])
+  expl <- identical(basis, "last_treatment") & ign(gap1) & !ign(gap0) & later
+  list(lost = nrow(lost), explained = sum(expl), unexplained = sum(!expl),
+       lost_patients = length(ids), unexplained_patients = length(unique(lost$patient_id[!expl])),
+       rows = data.frame(patient_id = lost$patient_id, explained = expl, stringsAsFactors = FALSE))
+}
+
+#' Number of detail rows that only the name-first fix produces: a "NAME:" triggering code on a row that is not typed
+#' Chemotherapy (before the fix the name tier lived in the Chemotherapy extractor only). Used by
+#' R/tools/run_2196_hpg.R to refuse to save already-fixed files as the "pre-fix" backup.
+#' @param detail data.frame with treatment_type and triggering_code, or a path to gantt_detail_180.csv
+detail_shows_name_first_fix <- function(detail) {
+  if (is.character(detail) && length(detail) == 1L) {
+    detail <- vroom::vroom(detail, delim = ",", col_select = c("treatment_type", "triggering_code"),
+                           col_types = vroom::cols(.default = "c"), show_col_types = FALSE)
+  }
+  code <- ifelse(is.na(detail$triggering_code), "", detail$triggering_code)
+  sum(startsWith(code, "NAME:") & !detail$treatment_type %in% "Chemotherapy")
+}

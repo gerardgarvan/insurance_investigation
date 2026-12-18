@@ -123,8 +123,11 @@ for (nm in names(pin_info))
 # a patient whose only treatment is one of these drugs is treated (the labels are listed whether or
 # not the switch is on, so the same script reads a Gantt file from either setting).
 TX_TYPES <- c("Chemotherapy", "Immunotherapy", "Radiation", "SCT", "Proton Therapy", OWN_DRUG_LABELS)
-EXPECTED_NO_TX   <- 4283L
-EXPECTED_TREATED <- 4896L
+# Expected split follows the name-first switch (Phase 219.6): with MEDADMIN_NAME_MATCH_SWITCH on, 73 patients who had no
+# treatment row become treated (HiPerGator rerun 2026-12-18: 4,210 / 4,969); with it off the earlier split holds (4,283 / 4,896).
+# The cohort total (9,179) is the same either way. Tolerance unchanged.
+EXPECTED_NO_TX   <- if (isTRUE(MEDADMIN_NAME_MATCH_SWITCH)) 4210L else 4283L
+EXPECTED_TREATED <- if (isTRUE(MEDADMIN_NAME_MATCH_SWITCH)) 4969L else 4896L
 POP_TOLERANCE    <- 50L
 
 cohort <- readRDS(pin_cohort$path)

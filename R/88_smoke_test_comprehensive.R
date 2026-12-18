@@ -9181,6 +9181,32 @@ check("Phase 219.6-02: runner parses, selectable steps, 180-day pass as the 219.
           regexpr("run_script(\"R/205_lot_output.R\"", p2196_h5, fixed = TRUE))
 cat("[R/88 219.6-02] Phase 219.6 stage 2 smoke checks done\n")
 
+# Phase 219.6 follow-up (am_Q): Death-row check, HL Diagnosis check, observed counts on every check, first-chemo ABVD sheet,
+# own-label type move (R/26), backup guard and valid START_AT values (runner), R/205 console, R/203 / R/202 expectations.
+p2196q_26  <- p213_rd("R/26_treatment_episodes.R")
+p2196q_205 <- p213_rd("R/205_lot_output.R")
+p2196q_203 <- p213_rd("R/203_no_treatment_characterization.R")
+p2196q_202 <- p213_rd("R/202_tr_sensitivity.R")
+check("Phase 219.6 am_Q: report checks Death rows against the death rule, HL Diagnosis rows, real types apart from pseudo-rows, and prints observed counts",
+      nzchar(p2196_r) && !inherits(try(parse(text = p2196_r), silent = TRUE), "try-error") &&
+        all(vapply(c("name_match_death_loss(", "PSEUDO_TYPES", "HL Diagnosis rows are identical before and after",
+                     "Death rows: every Death row lost", "name_match_type_moves(", "print_chk(", "J_first_chemo_abvd"),
+                   function(x) grepl(x, p2196_r, fixed = TRUE), logical(1))) &&
+        exists("name_match_death_loss") && exists("name_match_type_moves") && exists("detail_shows_name_first_fix"))
+check("Phase 219.6 am_Q: R/26 moves the name-tier rows of the three own-label drugs to the Immunotherapy frame (both switches); config helper defined",
+      nzchar(p2196q_26) && grepl("split_own_label_name_rows(dates_df_extract)", p2196q_26, fixed = TRUE) &&
+        exists("split_own_label_name_rows"))
+check("Phase 219.6 am_Q: runner refuses a post-fix detail file as backup, accepts the report and 88 steps and prints the valid values",
+      nzchar(p2196_h) && grepl("detail_shows_name_first_fix(", p2196_h, fixed = TRUE) &&
+        grepl("\"report\", \"88\")", p2196_h, fixed = TRUE) && grepl("Valid values, in order", p2196_h, fixed = TRUE))
+check("Phase 219.6 am_Q: R/205 writes the regimen-sequence table to output/internal and does not print it",
+      nzchar(p2196q_205) && grepl("lot_top_sequences_gt4_p205.csv", p2196q_205, fixed = TRUE) &&
+        !grepl("print(as.data.frame(top_seq)", p2196q_205, fixed = TRUE) && !grepl("print(as.data.frame(top_gt4", p2196q_205, fixed = TRUE))
+check("Phase 219.6 am_Q: R/203 and R/202 expectations follow the switch state / current design and the warnings remain",
+      nzchar(p2196q_203) && grepl("MEDADMIN_NAME_MATCH_SWITCH", p2196q_203, fixed = TRUE) && grepl("outside expected", p2196q_203, fixed = TRUE) &&
+        nzchar(p2196q_202) && grepl("EXPECT_DENOM_RANGE", p2196q_202, fixed = TRUE) && grepl("differs from expected", p2196q_202, fixed = TRUE))
+cat("[R/88 219.6 am_Q] follow-up smoke checks done\n")
+
 
 # ==============================================================================
 # SECTION 16: SUMMARY ----

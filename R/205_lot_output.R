@@ -206,16 +206,19 @@ message("[R/205] REGL-07: lot_summary: ", fmt_n(nrow(lot_summary)),
 print(as.data.frame(dplyr::mutate(dplyr::count(lot_summary, n_lines), n = fmt_n(n))),
       row.names = FALSE)
 
-# QC: patients with > 4 lines and the top regimen sequences (labels only, no IDs).
+# QC: patients with > 4 lines. The regimen sequences are patient treatment histories, so the table of the
+# most common ones goes to output/internal (Phase 219.6 follow-up); the console gets the count line only.
 n_gt4 <- sum(lot_summary$n_lines > 4L)
 message("[R/205] QC patients with > 4 lines: ", fmt_n(n_gt4))
+R205_TOPSEQ_CSV <- Sys.getenv("R205_TOPSEQ_CSV", here::here("output", "internal", "lot_top_sequences_gt4_p205.csv"))
 if (n_gt4 > 0L) {
   top_seq <- lot_summary %>%
     dplyr::filter(n_lines > 4L) %>%
     dplyr::count(regimen_per_line, sort = TRUE, name = "n") %>%
-    dplyr::slice_head(n = 10L) %>%
-    dplyr::mutate(n = fmt_n(n))
-  print(as.data.frame(top_seq), row.names = FALSE)
+    dplyr::slice_head(n = 10L)
+  dir.create(dirname(R205_TOPSEQ_CSV), recursive = TRUE, showWarnings = FALSE)
+  readr::write_csv(top_seq, R205_TOPSEQ_CSV)
+  message("[R/205] QC top ", nrow(top_seq), " sequences written: ", R205_TOPSEQ_CSV)
 }
 
 saveRDS(lot_summary, R205_LOT_RDS)
@@ -241,12 +244,13 @@ if (R205_LOT_ONLY) {
   top_gt4 <- function(d) {
     d %>% dplyr::filter(n_lines > 4L) %>%
       dplyr::count(regimen_per_line, sort = TRUE, name = "n") %>%
-      dplyr::slice_head(n = 10L) %>% dplyr::mutate(n = fmt_n(n))
+      dplyr::slice_head(n = 10L)
   }
-  message("[R/205] W-COMBO top 10 sequences, > 4 lines, BEFORE:")
-  print(as.data.frame(top_gt4(prev)), row.names = FALSE)
-  message("[R/205] W-COMBO top 10 sequences, > 4 lines, AFTER:")
-  print(as.data.frame(top_gt4(lot_summary)), row.names = FALSE)
+  # sequences are patient treatment histories: written to output/internal, not printed
+  combo_csv <- sub("[.]csv$", "_combo_before_after.csv", R205_TOPSEQ_CSV)
+  readr::write_csv(dplyr::bind_rows(dplyr::mutate(top_gt4(prev), which = "before"),
+                                    dplyr::mutate(top_gt4(lot_summary), which = "after")), combo_csv)
+  message("[R/205] W-COMBO top 10 sequences (> 4 lines, before and after) written: ", combo_csv)
   top_fam <- lot_episodes %>%
     dplyr::filter(!is.na(line_of_therapy)) %>%
     dplyr::count(lot_family, sort = TRUE, name = "n_episodes") %>%

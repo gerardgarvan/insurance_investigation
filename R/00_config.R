@@ -4578,6 +4578,22 @@ split_dates_by_own_label <- function(dates_df, type, drug_name_col = NULL) {
   out
 }
 
+# Phase 219.6 follow-up (am_Q, Task 3.5): rows the Chemotherapy extractor captured by free-text name for one of the three
+# own-label drugs (Phase 204 name tier, triggering_code "NAME:<drug>") were typed Chemotherapy because that extractor is
+# the one that captured them; apply_own_drug_type() relabels only rows that arrive as Immunotherapy. Design rule 1 of
+# Phase 219.6 stage 2 says a name-identified row takes the drug's own type, so these rows move to the Immunotherapy
+# extractor's frame, where split_dates_by_own_label() gives them their own label like every other row of the drug.
+# Acts only with both switches on (R2195_OWN_LABELS and R2196_NAME_MATCH); otherwise returns the frame unchanged.
+# Returns list(keep = frame without the moved rows, moved = the moved rows).
+split_own_label_name_rows <- function(dates_df) {
+  none <- list(keep = dates_df, moved = dates_df[0, , drop = FALSE])
+  if (is.null(dates_df) || !DRUG_OWN_LABELS_SWITCH || !MEDADMIN_NAME_MATCH_SWITCH || nrow(dates_df) == 0L) return(none)
+  code <- ifelse(is.na(dates_df$triggering_code), "", dates_df$triggering_code)
+  lab <- apply_own_drug_type(rep("Immunotherapy", nrow(dates_df)), code)
+  mv <- startsWith(code, "NAME:") & lab != "Immunotherapy"
+  list(keep = dates_df[!mv, , drop = FALSE], moved = dates_df[mv, , drop = FALSE])
+}
+
 # Treatment types recognized as part of the Gantt treatment category
 # Includes standard treatments + HL Diagnosis (Gantt timeline marker treated as treatment)
 GANTT_TREATMENT_TYPES <- c(TREATMENT_TYPES, "HL Diagnosis")

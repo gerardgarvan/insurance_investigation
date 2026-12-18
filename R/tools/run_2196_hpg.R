@@ -5,6 +5,8 @@
 #   module load R/4.5
 #   R --no-save -q -e 'source("R/tools/run_2196_hpg.R")' 2>&1 | tee output/logs/run_2196_$(date +%Y%m%d_%H%M).log
 # To resume after a failure, set the step first, for example:  export R2196_START_AT=180
+#   valid values, in order: sizing, 26, 28, 180, 53, 29, 142, 206, consumers, report, 88
+#   report = rerun only the before/after report (then R/88); 88 = run only R/88. A bad value stops with this list.
 # To compare with the switch off (every output must equal the pre-fix output):  export R2196_NAME_MATCH=off
 # Optional, for the death-rule block of the report: export R2196_PRE_DEATH_STATUS_CSV=output/internal/death_rule_status_<date>.csv
 #   (the R/219_3 file written by the 219.5 rerun; it is never picked automatically)
@@ -73,6 +75,18 @@ keep_pre <- function(src, stem, ext) {
   say("backed up ", src, " -> ", dst)
   dst
 }
+# Guard (am_Q Task 3.1): with no backup on disk, the current files are copied as "pre". If the current detail file already
+# holds rows only this fix makes (a NAME: code on a row not typed Chemotherapy), it is a post-fix file: stop, never copy it.
+have_detail_backup <- length(Sys.glob("output/internal/gantt_detail_180_pre2196_*.csv")) > 0
+if (!have_detail_backup && file.exists("output/gantt_detail_180.csv")) {
+  n_fix_rows <- detail_shows_name_first_fix("output/gantt_detail_180.csv")
+  say("current detail file: name-first rows (NAME: code, not typed Chemotherapy): ", supp_cell(n_fix_rows))
+  if (n_fix_rows > 0L)
+    stop("[run_2196] no *_pre2196_* backup exists in output/internal, and output/gantt_detail_180.csv already holds rows from this fix ",
+         "(NAME: codes on non-Chemotherapy rows). It is a post-fix file and must not be saved as the pre-fix backup. ",
+         "Restore the pre-fix gantt_episodes_180.csv, gantt_detail_180.csv and treatment_episodes_stage2.rds as ",
+         "output/internal/<name>_pre2196_<date>.<ext> (the Phase 219.5 test rerun files), then run again.", call. = FALSE)
+}
 pre_gantt  <- keep_pre("output/gantt_episodes_180.csv", "gantt_episodes_180", "csv")
 pre_detail <- keep_pre("output/gantt_detail_180.csv",   "gantt_detail_180",   "csv")
 pre_stage2 <- keep_pre(file.path(CONFIG$cache$outputs_dir, "treatment_episodes_stage2.rds"),
@@ -85,10 +99,10 @@ if (n_pre != 36L)
        "Restore the 219.5 gantt_episodes_180.csv as ", pre_gantt, " before running.", call. = FALSE)
 
 # ---- steps ------------------------------------------------------------------------------
-# R2196_START_AT lets a failed run resume: sizing (default), 26, 28, 180, 53, 29, 142, 206, consumers, report
-ORDER <- c("sizing", "26", "28", "180", "53", "29", "142", "206", "consumers", "report")
+# R2196_START_AT lets a failed run resume: sizing (default), 26, 28, 180, 53, 29, 142, 206, consumers, report, 88
+ORDER <- c("sizing", "26", "28", "180", "53", "29", "142", "206", "consumers", "report", "88")
 START_AT <- Sys.getenv("R2196_START_AT", "sizing")
-if (!START_AT %in% ORDER) stop("[run_2196] R2196_START_AT must be one of: ", paste(ORDER, collapse = ", "), call. = FALSE)
+if (!START_AT %in% ORDER) stop("[run_2196] R2196_START_AT = '", START_AT, "' is not a step. Valid values, in order: ", paste(ORDER, collapse = ", "), call. = FALSE)
 todo <- function(step) match(step, ORDER) >= match(START_AT, ORDER)
 say("starting at step: ", START_AT)
 
@@ -158,5 +172,7 @@ if (length(res)) say("consumers: ", paste(names(res), ifelse(res, "ok", "FAILED"
 say("pre-fix files kept: ", pre_gantt, " | ", pre_detail, " | ", pre_stage2)
 
 # ---- 6. smoke test LAST: R/88 ends the R session when it finishes (compare its failures with the known baseline of nine) ------------
-say("R/88 runs now; the session ends when it finishes")
-run_script("R/88_smoke_test_comprehensive.R", must = FALSE)
+if (todo("88")) {
+  say("R/88 runs now; the session ends when it finishes")
+  run_script("R/88_smoke_test_comprehensive.R", must = FALSE)
+}

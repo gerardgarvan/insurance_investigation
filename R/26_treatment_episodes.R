@@ -816,6 +816,19 @@ for (type_extract in TREATMENT_TYPES) {
   # Returns 3 columns: ID, treatment_date, triggering_code
   dates_df_extract <- extract_dates_with_codes(type_extract)
 
+  # Phase 219.6 follow-up (am_Q Task 3.5): Phase 204 name-tier rows of the three own-label drugs, captured by the
+  # Chemotherapy extractor, move to the Immunotherapy frame so they take the drug's own label (Chemotherapy runs first).
+  # Both switches off = unchanged. The 180-day loop below reads the detail, where these rows are already Immunotherapy.
+  if (type_extract == "Chemotherapy") {
+    mv_own <- split_own_label_name_rows(dates_df_extract)
+    dates_df_extract <- mv_own$keep
+    own_name_rows_moved <- mv_own$moved
+    message(glue("[R/26 219.6] Chemotherapy name-tier rows of the three own-label drugs moved to their own label: ",
+                 "{supp_cell(nrow(own_name_rows_moved))} rows, {supp_cell(dplyr::n_distinct(own_name_rows_moved$ID))} patients"))
+  } else if (type_extract == "Immunotherapy" && exists("own_name_rows_moved") && nrow(own_name_rows_moved) > 0L) {
+    dates_df_extract <- dplyr::bind_rows(dates_df_extract, own_name_rows_moved) %>% dplyr::distinct()
+  }
+
   # Phase 219.5 (am_N): the Immunotherapy extractor's rows are split into one stream per own
   # label (Brentuximab Vedotin, Nivolumab, Pembrolizumab) BEFORE episodes are formed, so a
   # patient's nivolumab and brentuximab dates never share an episode and each drug's rows keep
