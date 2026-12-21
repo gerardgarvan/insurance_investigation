@@ -1262,6 +1262,7 @@ Plans:
 - [ ] **Phase 219.3: Death-date rule, 14 days to last treatment encounter** (INSERTED) -- D05: ignore death when last treatment encounter is 14+ days after it; config-switchable, old rule reproducible
 - [ ] **Phase 219.4: ADI 5-digit fallback, population-weighted average** (INSERTED) -- D10 = A: tier-4 ZIP5 ADI from the population-weighted average (Analytic Manual); config-switchable, `median` reproduces delivered values
 - [ ] **Phase 219.5: Brentuximab, nivolumab and pembrolizumab labels and flags** (INSERTED) -- own treatment-type label per drug; `ever_nivolumab` and `ever_pembrolizumab` flags; config-switchable, old `Immunotherapy` behaviour reproducible (LBL-01..LBL-08)
+- [ ] **Phase 219.7: Raw text gap audit** (INSERTED, not a merge blocker) -- read-only audit of information held in text but not in codes: chemotherapy gap profile for name-identified MED_ADMIN rows and a schema-driven raw-versus-coded scan of every table (AUDIT-01..AUDIT-03)
 - [ ] **Phase 220: Rerun Chain and Hand-off Files for AC** -- backup, HiPerGator rerun, R/88, AC flags and cover note (CHAIN-01, HAND-01..04)
 - [ ] **Phase 221: AM Write-back and Registration** -- AM text docx, decision log, REFERENCE_MANUAL regeneration, script registration (DOC-01..04)
 
@@ -1362,6 +1363,17 @@ Plans:
   5. R/88 block; AM insertion for the "Brentux and Nivolumab" domain
 **Plans**: 3 plans created (219.5-01, 219.5-02, 219.5-03; 2026-12-16 to 2026-12-17). Local parse checks and unit tests PASS. HiPerGator run PENDING: re-run R/142 (36-col gantt), R/219_5_drug_label_report.R, R/88. am_N 2026-12-18 (local complete): J9268 restored to Chemotherapy / Pentostatin; per-drug episode streams; R/206 36-column fix; consumers fixed; report rewritten. HiPerGator steps in 219.5-03-SUMMARY.md. Note: the report is console-only (success criterion 4 mentions an xlsx; not built).
 
+### Phase 219.7: Raw text gap audit (INSERTED, brief am_T; not a merge blocker)
+**Goal**: Measure what the 219.6 finding left open: (1) what name-identified MED_ADMIN rows without a matching code carry and link to, and whether the drug name list is complete; (2) the same raw-text-versus-code gap in every other table. Read-only: no pipeline behaviour, code list, name list, alias or switch changes.
+**Depends on**: Phase 219.6
+**Requirements**: AUDIT-01 (chemotherapy gap profile), AUDIT-02 (raw text gap scan), AUDIT-03 (checks)
+**Success Criteria**:
+  1. `output/219_7_chemo_gap_profile_<date>.xlsx` (KEY first; groups G1 / G2 / G3 side by side, overall and chemotherapy alone; unrecognised-name screen) (HiPerGator: PENDING)
+  2. `output/219_7_raw_text_gap_scan_<date>.xlsx` (KEY first; every raw column paired or listed unpaired; gap rows, conflict screen, pipeline-reads flag) (HiPerGator: PENDING)
+  3. Unit tests and R/88 section pass locally; the full R/88 run stays at its nine known failures on HiPerGator
+  4. `219.7-FINDING.md` table filled from the run; GG decides whether a fix phase follows
+**Plans**: 1 plan (219.7-01 code complete locally 2026-12-21; HiPerGator run pending). Steps in 219.7-01-SUMMARY.md.
+
 ### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
 **Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.
 **Depends on**: Phases 217, 218, 219
@@ -1396,6 +1408,7 @@ Plans:
 | 219.3 Death-date rule | 0/1 | Local done, pending HiPerGator | - |
 | 219.4 ADI 5-digit fallback | 0/1 | Local done, pending HiPerGator | - |
 | 219.5 Drug labels | 0/3 | Plans 01-03 created; HiPerGator PENDING | - |
+| 219.7 Raw text gap audit | 0/1 | Local done, pending HiPerGator (not a merge blocker) | - |
 | 219. Cohort Rules | 0/? | Not planned | - |
 | 220. Rerun Chain + AC Hand-off | 0/? | Not planned | - |
 | 221. AM Write-back | 0/? | Not planned | - |

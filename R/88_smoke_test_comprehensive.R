@@ -9214,6 +9214,71 @@ check("Phase 219.6 am_Q: R/203 and R/202 expectations follow the switch state / 
         nzchar(p2196q_202) && grepl("EXPECT_DENOM_RANGE", p2196q_202, fixed = TRUE) && grepl("differs from expected", p2196q_202, fixed = TRUE))
 cat("[R/88 219.6 am_Q] follow-up smoke checks done\n")
 
+# Phase 219.7: read-only audit of information held in text but not in codes (chemotherapy gap profile and raw text gap scan).
+# Structural checks only; output checks SKIP when the pinned workbooks are absent (env R2197_PROFILE_XLSX, R2197_SCAN_XLSX).
+p2197_a <- p213_rd("R/219_7_chemo_gap_profile.R")
+p2197_b <- p213_rd("R/219_7_raw_text_gap_scan.R")
+p2197_u <- p213_rd("R/utils/utils_raw_text_gap.R")
+check("Phase 219.7: both scripts and the helper file parse",
+      nzchar(p2197_a) && nzchar(p2197_b) && nzchar(p2197_u) &&
+        !inherits(try(parse(text = p2197_a), silent = TRUE), "try-error") &&
+        !inherits(try(parse(text = p2197_b), silent = TRUE), "try-error") &&
+        !inherits(try(parse(text = p2197_u), silent = TRUE), "try-error"))
+check("Phase 219.7: read-only (no write outside output/ and output/internal; no RDS, no database write; read-only connection; open and close paired)",
+      nzchar(p2197_a) && nzchar(p2197_b) &&
+        all(vapply(list(p2197_a, p2197_b), function(s)
+          !grepl("saveRDS|write[.]csv|write_rds|fwrite|dbWriteTable|dbExecute|dbRemoveTable|CREATE TABLE|INSERT INTO|DROP TABLE|read_only *= *FALSE", s) &&
+            length(gregexpr("open_pcornet_con(", s, fixed = TRUE)[[1]]) == 1L &&
+            length(gregexpr("close_pcornet_con(", s, fixed = TRUE)[[1]]) == 1L, logical(1))) &&
+        length(gregexpr("write_csv(", p2197_a, fixed = TRUE)[[1]]) == 2L &&          # two internal files, both under output/internal
+        grepl("\"output\", \"internal\"", p2197_a, fixed = TRUE) &&
+        !grepl("write_csv(", p2197_b, fixed = TRUE) &&
+        !grepl("write[.]csv|writeLines|saveWorkbook", p2197_b) &&                      # the workbook is written by rg_write_workbook only
+        grepl("rg_write_workbook(", p2197_b, fixed = TRUE) && grepl("rg_write_workbook(", p2197_a, fixed = TRUE))
+check("Phase 219.7: no config constant, code list, name list, alias or switch is assigned by either script",
+      nzchar(p2197_a) && nzchar(p2197_b) &&
+        !grepl("(^|\n)(TREATMENT_CODES|DRUG_NAME_ALIASES|MEDICATION_LOOKUP|DRUG_GROUPINGS|MEDADMIN_NAME_MATCH_SWITCH|CONFIG)\\s*(\\$[A-Za-z_]+)*\\s*(<-|=)[^=]", paste0("\n", p2197_a, "\n", p2197_b)) &&
+        !grepl("Sys.setenv", paste(p2197_a, p2197_b)))
+check("Phase 219.7: chemotherapy gap profile: pins, sheet set, KEY first, completion line, G1 / G2 / G3 groups",
+      nzchar(p2197_a) && grepl("R2197_GANTT_CSV", p2197_a, fixed = TRUE) && grepl("R2197_UNCODED_XLSX", p2197_a, fixed = TRUE) &&
+        all(vapply(c("A_groups", "B_column_profile", "B2_values", "C_codes_on_row", "D_name_text", "E_dose", "F_links",
+                     "G_unrecognised_names", "H_remaining_gap", "QC"), function(x) grepl(x, p2197_a, fixed = TRUE), logical(1))) &&
+        grepl("sheets <- list(KEY = key,", p2197_a, fixed = TRUE) && grepl("CHEMO GAP PROFILE COMPLETE", p2197_a, fixed = TRUE) &&
+        exists("RG_GROUPS") && identical(names(RG_GROUPS), c("G1", "G2", "G3")))
+check("Phase 219.7: raw text gap scan: schema-driven (catalogue query, no hard-coded table list), sheet set, KEY first, completion line",
+      nzchar(p2197_b) && grepl("information_schema.columns", p2197_b, fixed = TRUE) && grepl("EXPLICIT_PAIRS", p2197_b, fixed = TRUE) &&
+        all(vapply(c("A_pairs", "B_by_partner", "C_conflict_screen", "D_top_raw_values", "E_unpaired_raw_columns", "QC"),
+                   function(x) grepl(x, p2197_b, fixed = TRUE), logical(1))) &&
+        grepl("sheets <- list(KEY = key,", p2197_b, fixed = TRUE) && grepl("RAW TEXT GAP SCAN COMPLETE", p2197_b, fixed = TRUE) &&
+        grepl("RG_EXCLUDE_RX", p2197_b, fixed = TRUE) && grepl("HAVING COUNT(DISTINCT pid) >= 11", p2197_b, fixed = TRUE))
+check("Phase 219.7: helpers defined once, in utils_raw_text_gap.R (classification, pairing, usable-code rule, listing exclusion)",
+      all(vapply(c("rg_classify_group", "rg_pair_columns", "rg_code_usable", "rg_value_listing_allowed", "rg_write_workbook"), exists, logical(1))) &&
+        file.exists("tests/testthat/test-219-7-raw-text-gap.R"))
+p2197_x <- Sys.getenv("R2197_PROFILE_XLSX", ""); p2197_y <- Sys.getenv("R2197_SCAN_XLSX", "")
+if (!nzchar(p2197_x) || !file.exists(p2197_x)) {
+  skip_check("Phase 219.7 output: profile workbook KEY first, sheet set, no count 1-10", "local / R2197_PROFILE_XLSX not set or absent")
+} else {
+  p2197_sh <- openxlsx::getSheetNames(p2197_x)
+  check("Phase 219.7 output: profile workbook KEY leftmost and all sheets present",
+        identical(p2197_sh[1], "KEY") && all(c("A_groups", "B_column_profile", "C_codes_on_row", "D_name_text", "E_dose", "F_links",
+                                               "G_unrecognised_names", "H_remaining_gap", "QC") %in% p2197_sh))
+  p2197_c <- unlist(lapply(setdiff(p2197_sh, "KEY"), function(sn)
+    unlist(openxlsx::read.xlsx(p2197_x, sheet = sn, colNames = FALSE, skipEmptyRows = TRUE), use.names = FALSE)))
+  check("Phase 219.7 output: no displayed count of 1-10 in the profile workbook", !any(grepl("^[[:space:]]*([1-9]|10)[[:space:]]*$", p2197_c)))
+}
+if (!nzchar(p2197_y) || !file.exists(p2197_y)) {
+  skip_check("Phase 219.7 output: scan workbook KEY first, sheet set, no count 1-10", "local / R2197_SCAN_XLSX not set or absent")
+} else {
+  p2197_sh2 <- openxlsx::getSheetNames(p2197_y)
+  check("Phase 219.7 output: scan workbook KEY leftmost and all sheets present",
+        identical(p2197_sh2[1], "KEY") && all(c("A_pairs", "B_by_partner", "C_conflict_screen", "D_top_raw_values", "E_unpaired_raw_columns", "QC") %in% p2197_sh2))
+  p2197_c2 <- unlist(lapply(setdiff(p2197_sh2, c("KEY", "QC")), function(sn)
+    unlist(openxlsx::read.xlsx(p2197_y, sheet = sn, colNames = FALSE, skipEmptyRows = TRUE), use.names = FALSE)))
+  check("Phase 219.7 output: no displayed count of 1-10 in the scan workbook", !any(grepl("^[[:space:]]*([1-9]|10)[[:space:]]*$", p2197_c2)))
+}
+cat("[R/88 219.7] Phase 219.7 smoke checks done\n")
+
+
 
 # ==============================================================================
 # SECTION 16: SUMMARY ----
@@ -9378,6 +9443,7 @@ message("  * IMMUNE-FLAG-200: Phase 200 15bc additions — [f-autoimmune] immune
 message("  * TR-VAL-202: Phase 202 tumor-registry treatment sensitivity — script exists, workbook KEY leftmost, expected sheets (KEY/A_sensitivity/B_date_diff/C_by_source/D_by_year/E_coverage_window/PPV_reverse/QC), renamed tiers + not-captured split present, suppression '<11' applied (Section 15be)")
 message("  * DOB-218.1: R/88 validates Phase 218.1 DOB discrepancy table: script reuses Phase 218/219 helpers; internal workbook sheets, Phase 218 conflict count reproduced, no masked DEMOGRAPHIC value in a flag, aggregate workbook has no 1-10 value (Section 15bj; output checks SKIP locally)")
 message("  * UNCODED-219.6: R/88 validates Phase 219.6 stage 1 sizing script (read-only, pins, sheet set, KEY first; output checks SKIP locally)")
+message("  * RAWGAP-219.7: R/88 validates Phase 219.7 read-only audit scripts (parse, read-only, no list or switch assigned, sheet set, KEY first; output checks SKIP locally)")
 message("  * INS-222: R/88 validates Phase 222 insurance decision scenarios (D07-D09): scripts parse, classify_payer_tier(_dt) accept amc_lookup/category_recode with unchanged defaults, read-only, sheet set; output checks (KEY first, S0 reproduced, no 1-10 value) SKIP locally")
 message("  * SMOKE-207-01: W-RAD R/207, W-NOTX R/208, W-COMBO assign_lot cross-type merge + R205_LOT_ONLY: structural checks (Section 15bi, 11 checks)")
 
