@@ -229,7 +229,7 @@ E1 <- data.frame(measure = c("distinct combinations before", "distinct combinati
                              paste0("To_label combinations available in this script (of ", N_TO_LABEL_EXPECTED, " expected)"),
                              "of those, episode count changes"),
                  value = c(supp_cell(length(c0)), supp_cell(length(c1)), supp_cell(length(new_c)), supp_cell(length(gone_c)),
-                           supp_cell(sum(n0 != n1 & n0 > 0 & n1 > 0)), as.character(length(COMBOS_TO_LABEL)), supp_cell(n_lab_chg)),
+                           supp_cell(sum(n0 != n1 & n0 > 0 & n1 > 0)), paste(length(COMBOS_TO_LABEL), "combinations"), supp_cell(n_lab_chg)),
                  stringsAsFactors = FALSE)
 E2 <- data.frame(`To_label combination` = COMBOS_TO_LABEL, `episodes before` = supp_cell(lab0), `episodes after` = supp_cell(lab1),
                  check.names = FALSE, stringsAsFactors = FALSE)
