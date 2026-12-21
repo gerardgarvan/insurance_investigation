@@ -1263,6 +1263,7 @@ Plans:
 - [ ] **Phase 219.4: ADI 5-digit fallback, population-weighted average** (INSERTED) -- D10 = A: tier-4 ZIP5 ADI from the population-weighted average (Analytic Manual); config-switchable, `median` reproduces delivered values
 - [ ] **Phase 219.5: Brentuximab, nivolumab and pembrolizumab labels and flags** (INSERTED) -- own treatment-type label per drug; `ever_nivolumab` and `ever_pembrolizumab` flags; config-switchable, old `Immunotherapy` behaviour reproducible (LBL-01..LBL-08)
 - [ ] **Phase 219.7: Raw text gap audit** (INSERTED, not a merge blocker) -- read-only audit of information held in text but not in codes: chemotherapy gap profile for name-identified MED_ADMIN rows and a schema-driven raw-versus-coded scan of every table (AUDIT-01..AUDIT-03)
+- [ ] **Phase 219.8: Base-name terms in the shared name vocabulary** (INSERTED, brief am_U) -- recognise the base name of drugs listed with a salt or suffix (vincristine, fludarabine, leuprolide and others) in MED_ADMIN name matching, behind `NAME_BASE_TERMS_SWITCH`
 - [ ] **Phase 220: Rerun Chain and Hand-off Files for AC** -- backup, HiPerGator rerun, R/88, AC flags and cover note (CHAIN-01, HAND-01..04)
 - [ ] **Phase 221: AM Write-back and Registration** -- AM text docx, decision log, REFERENCE_MANUAL regeneration, script registration (DOC-01..04)
 
@@ -1374,6 +1375,16 @@ Plans:
   4. `219.7-FINDING.md` table filled from the run; GG decides whether a fix phase follows
 **Plans**: 1 plan (219.7-01 code complete locally 2026-12-21; HiPerGator run pending). Steps in 219.7-01-SUMMARY.md.
 
+### Phase 219.8: Base-name terms in the shared name vocabulary (INSERTED, brief am_U)
+**Goal**: A raw MED_ADMIN name that is the plain ingredient name of a listed drug resolves to that drug.
+**Depends on**: Phase 219.7
+**Success Criteria**:
+  1. `ua_name_vocab()` adds base terms behind `NAME_BASE_TERMS_SWITCH` (env R2198_BASE_TERMS, default on); switch off reproduces the pre-219.8 vocabulary
+  2. `added_terms.csv` lists every added term for review
+  3. `output/219_8_base_terms_<date>.xlsx` (KEY first; A_drugs, B_rows, C_patients, D_regimens, E_combinations, QC) (HiPerGator: PENDING)
+  4. Unit tests and R/88 section pass locally; R/88 stays at its nine known failures on HiPerGator
+**Plans**: code complete locally 2026-12-21; HiPerGator run pending. Steps in 219.8-RESULT.md.
+
 ### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
 **Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.
 **Depends on**: Phases 217, 218, 219
@@ -1409,6 +1420,7 @@ Plans:
 | 219.4 ADI 5-digit fallback | 0/1 | Local done, pending HiPerGator | - |
 | 219.5 Drug labels | 0/3 | Plans 01-03 created; HiPerGator PENDING | - |
 | 219.7 Raw text gap audit | 0/1 | Local done, pending HiPerGator (not a merge blocker) | - |
+| 219.8 Base-name terms | 0/1 | Local done, pending HiPerGator | - |
 | 219. Cohort Rules | 0/? | Not planned | - |
 | 220. Rerun Chain + AC Hand-off | 0/? | Not planned | - |
 | 221. AM Write-back | 0/? | Not planned | - |

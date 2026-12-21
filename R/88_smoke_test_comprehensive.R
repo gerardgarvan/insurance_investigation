@@ -9278,6 +9278,45 @@ if (!nzchar(p2197_y) || !file.exists(p2197_y)) {
 }
 cat("[R/88 219.7] Phase 219.7 smoke checks done\n")
 
+# Phase 219.8: base-name terms in the shared name vocabulary (switch NAME_BASE_TERMS_SWITCH, env R2198_BASE_TERMS).
+p2198_cfg <- p213_rd("R/00_config.R"); p2198_u <- p213_rd("R/utils/utils_uncoded_admin.R")
+p2198_r <- p213_rd("R/219_8_base_terms_report.R"); p2198_run <- p213_rd("R/tools/run_2198_hpg.R")
+check("Phase 219.8: switch NAME_BASE_TERMS_SWITCH defined from R2198_BASE_TERMS, default on, same style as MEDADMIN_NAME_MATCH_SWITCH",
+      nzchar(p2198_cfg) && grepl("NAME_BASE_TERMS_SWITCH <- !identical(Sys.getenv(\"R2198_BASE_TERMS\"), \"off\")", p2198_cfg, fixed = TRUE) &&
+        exists("NAME_BASE_TERMS_SWITCH") && identical(NAME_BASE_TERMS_SWITCH, !identical(Sys.getenv("R2198_BASE_TERMS"), "off")))
+check("Phase 219.8: base terms enter only through the shared vocabulary (ua_name_vocab / ua_base_terms); no other caller builds its own",
+      nzchar(p2198_u) && grepl("ua_base_terms(type_map, v, min_chars = min_chars)", p2198_u, fixed = TRUE) &&
+        grepl("base_terms = isTRUE(NAME_BASE_TERMS_SWITCH)", p2198_u, fixed = TRUE) &&
+        !grepl("ua_base_terms|NAME_BASE_TERMS_SWITCH", p213_rd("R/26_treatment_episodes.R")) &&
+        !grepl("ua_base_terms|NAME_BASE_TERMS_SWITCH", p213_rd("R/utils/utils_treatment.R")))
+check("Phase 219.8: switch off keeps the pre-219.8 vocabulary; switch on only adds terms of 5+ characters, none a stopword, each unique to one drug",
+      local({
+        tm <- ua_drug_type_map(); v_off <- ua_name_vocab(tm, base_terms = FALSE); v_on <- ua_name_vocab(tm, base_terms = TRUE)
+        add <- v_on[!v_on$term %in% v_off$term, ]
+        fw <- sub("[[:space:]-].*$", "", tolower(tm$canonical))
+        all(v_off$term %in% v_on$term) && !anyDuplicated(v_on$term) && all(nchar(add$term) >= 5L) &&
+          !any(add$term %in% UA_BASE_TERM_STOPWORDS) &&
+          all(vapply(add$term, function(t) length(unique(tm$canonical[fw == t])) == 1L, logical(1)))
+      }))
+check("Phase 219.8: report parses, is read-only (no RDS, no database write, one open / close pair), KEY first, completion line",
+      nzchar(p2198_r) && !inherits(try(parse(text = p2198_r), silent = TRUE), "try-error") &&
+        !grepl("saveRDS|write[.]csv|write_rds|fwrite|dbWriteTable|dbExecute|dbRemoveTable|CREATE TABLE|INSERT INTO|DROP TABLE|Sys.setenv", p2198_r) &&
+        length(gregexpr("open_pcornet_con(", p2198_r, fixed = TRUE)[[1]]) == 1L &&
+        length(gregexpr("close_pcornet_con(", p2198_r, fixed = TRUE)[[1]]) == 1L &&
+        length(gregexpr("write_csv(", p2198_r, fixed = TRUE)[[1]]) == 1L && grepl("\"output\", \"internal\"", p2198_r, fixed = TRUE) &&
+        all(vapply(c("A_drugs", "B_rows", "C_patients", "D_regimens", "E_combinations", "QC"), function(x) grepl(x, p2198_r, fixed = TRUE), logical(1))) &&
+        grepl("sheets <- list(KEY = key,", p2198_r, fixed = TRUE) && grepl("BASE TERMS REPORT COMPLETE", p2198_r, fixed = TRUE))
+check("Phase 219.8: runner parses, backs up with the _pre2198_ suffix without overwriting, and runs R/88 last",
+      nzchar(p2198_run) && !inherits(try(parse(text = p2198_run), silent = TRUE), "try-error") &&
+        grepl("_pre2198_", p2198_run, fixed = TRUE) && grepl("overwrite = FALSE", p2198_run, fixed = TRUE) &&
+        grepl("DONE_MARK", p2198_run, fixed = TRUE) &&
+        tail(gregexpr("R/88_smoke_test_comprehensive.R", p2198_run, fixed = TRUE)[[1]], 1) >
+          tail(gregexpr("R/219_8_base_terms_report.R", p2198_run, fixed = TRUE)[[1]], 1))
+check("Phase 219.8: added_terms.csv present with term, canonical, treatment_type",
+      file.exists(".planning/phases/219.8-base-name-terms/added_terms.csv") &&
+        identical(names(utils::read.csv(".planning/phases/219.8-base-name-terms/added_terms.csv", nrows = 1L)), c("term", "canonical", "treatment_type")))
+cat("[R/88 219.8] Phase 219.8 smoke checks done\n")
+
 
 
 # ==============================================================================

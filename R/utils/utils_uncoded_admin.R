@@ -72,16 +72,63 @@ ua_drug_type_map <- function(drug_groupings = DRUG_GROUPINGS, lookup = MEDICATIO
   out
 }
 
+# Words that are salts, carriers or generic descriptors, never a drug base term (Phase 219.8).
+UA_BASE_TERM_STOPWORDS <- c("sodium", "calcium", "potassium", "acetate", "sulfate", "sulphate", "phosphate", "hydrochloride",
+                            "hydrobromide", "citrate", "tartrate", "mesylate", "besylate", "maleate", "chloride", "liposomal",
+                            "liposome", "injection", "infusion", "solution", "tablet", "capsule", "hydroxide", "oxide",
+                            "human", "recombinant", "pegylated", "protein", "bound", "monohydrate", "anhydrous")
+
+#' Base terms (Phase 219.8): the ingredient word of a listed drug whose canonical name has a suffix.
+#' A base term is the first word of a canonical name that has more than one word or a hyphenated suffix. It is kept only when
+#' it has `min_chars`+ characters, is not a salt/carrier/generic word, is not already a term in `vocab`, and maps to exactly
+#' one drug among the canonical names in `type_map`. Two drugs with the same base word add nothing; they are returned in
+#' `ambiguous`. Multi-ingredient names (containing "/" or "+") are skipped.
+#' @return list(added = tibble(term, canonical, treatment_type), ambiguous = tibble(term, canonical),
+#'              skipped = tibble(term, canonical, reason))
+ua_base_terms <- function(type_map, vocab, min_chars = 5L, stopwords = UA_BASE_TERM_STOPWORDS) {
+  empty3 <- function(...) tibble::tibble(...)
+  cn <- unique(type_map$canonical[!is.na(type_map$canonical)])
+  cn <- cn[!grepl("[/+]", cn)]
+  low <- tolower(trimws(cn))
+  suffixed <- grepl("[[:space:]-]", low)
+  cand <- tibble::tibble(canonical = cn[suffixed],
+                         term = sub("[[:space:]-].*$", "", low[suffixed]))
+  if (!nrow(cand)) return(list(added = empty3(term = character(0), canonical = character(0), treatment_type = character(0)),
+                               ambiguous = empty3(term = character(0), canonical = character(0)),
+                               skipped = empty3(term = character(0), canonical = character(0), reason = character(0))))
+  # drugs sharing a base word: any other canonical name (suffixed or not) whose first word is the same
+  first_word <- sub("[[:space:]-].*$", "", low)
+  n_drugs <- vapply(cand$term, function(t) length(unique(cn[first_word == t])), integer(1))
+  reason <- rep(NA_character_, nrow(cand))
+  reason[nchar(cand$term) < min_chars] <- "shorter than 5 characters"
+  reason[is.na(reason) & cand$term %in% stopwords] <- "salt, carrier or generic word"
+  reason[is.na(reason) & n_drugs > 1L] <- "shared by two or more listed drugs"
+  reason[is.na(reason) & cand$term %in% vocab$term] <- "already a vocabulary term"
+  ok <- is.na(reason)
+  added <- cand[ok & !duplicated(cand$term), , drop = FALSE]
+  added$treatment_type <- type_map$treatment_type[match(added$canonical, type_map$canonical)]
+  list(added = added[order(added$canonical), c("term", "canonical", "treatment_type"), drop = FALSE],
+       ambiguous = cand[!is.na(reason) & reason == "shared by two or more listed drugs", c("term", "canonical"), drop = FALSE],
+       skipped = tibble::tibble(term = cand$term[!ok], canonical = cand$canonical[!ok], reason = reason[!ok]))
+}
+
 #' Name vocabulary (lower-case term -> canonical drug) built only from the pipeline's own tables:
 #' DRUG_NAME_ALIASES keys and values plus MEDICATION_LOOKUP values, for drugs in the type map.
 #' Terms shorter than `min_chars` are dropped (a short term would match inside unrelated words).
-ua_name_vocab <- function(type_map, aliases = DRUG_NAME_ALIASES, lookup = MEDICATION_LOOKUP, min_chars = 5L) {
+#' With `base_terms` TRUE (NAME_BASE_TERMS_SWITCH, Phase 219.8) the base term of each suffixed drug is added (ua_base_terms());
+#' FALSE returns the pre-219.8 vocabulary exactly. Every caller of the vocabulary gets the base terms through this function.
+ua_name_vocab <- function(type_map, aliases = DRUG_NAME_ALIASES, lookup = MEDICATION_LOOKUP, min_chars = 5L,
+                          base_terms = isTRUE(NAME_BASE_TERMS_SWITCH)) {
   v <- dplyr::bind_rows(
     tibble::tibble(term = tolower(trimws(names(aliases))), canonical = unname(aliases)),
     tibble::tibble(term = tolower(trimws(unname(lookup))), canonical = canonicalize_drug_name(unname(lookup))),
     tibble::tibble(term = tolower(trimws(type_map$canonical)), canonical = type_map$canonical))
   v <- v[!is.na(v$term) & nchar(v$term) >= min_chars & v$canonical %in% type_map$canonical, , drop = FALSE]
   v <- v[!duplicated(v$term), , drop = FALSE]
+  if (isTRUE(base_terms)) {
+    b <- ua_base_terms(type_map, v, min_chars = min_chars)$added
+    if (nrow(b)) v <- dplyr::bind_rows(v, b[, c("term", "canonical")])
+  }
   v[order(-nchar(v$term)), , drop = FALSE]
 }
 

@@ -913,6 +913,11 @@ DRUG_OWN_LABELS_SWITCH <- !identical(Sys.getenv("R2195_OWN_LABELS"), "off")
 # identical to the output before this change.
 MEDADMIN_NAME_MATCH_SWITCH <- !identical(Sys.getenv("R2196_NAME_MATCH"), "off")
 
+# Phase 219.8 -- base-name terms in the shared name vocabulary (ua_name_vocab() in R/utils/utils_uncoded_admin.R).
+# A drug listed with a salt or suffix (for example "Vincristine Sulfate") is also recognised by its ingredient word
+# ("vincristine"). Default on. Set env var R2198_BASE_TERMS=off to restore the pre-219.8 vocabulary exactly.
+NAME_BASE_TERMS_SWITCH <- !identical(Sys.getenv("R2198_BASE_TERMS"), "off")
+
 BRENTUXIMAB_LABEL   <- "Brentuximab Vedotin"   # unchanged from BRENTUXIMAB_DRUG; kept for symmetry
 NIVOLUMAB_LABEL     <- "Nivolumab"
 PEMBROLIZUMAB_LABEL <- "Pembrolizumab"
