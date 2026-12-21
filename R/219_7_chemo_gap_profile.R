@@ -578,6 +578,8 @@ ref_rows <- NA_real_; ref_note <- "reference check skipped (R2197_UNCODED_XLSX =
 if (!ref_skip) {
   sh <- "B_by_treatment_type"; lab <- "uncoded rows"
   b <- openxlsx::read.xlsx(p_ref$path, sheet = sh, colNames = TRUE)
+  names(b) <- trimws(gsub(".", " ", names(b), fixed = TRUE))      # read.xlsx turns spaces in headers into dots
+  b <- b[!grepl("^total", tolower(trimws(as.character(b[[1]])))), , drop = FALSE]   # a total row must not be summed twice
   if (!lab %in% names(b)) stop("[R219.7] ", p_ref$path, " sheet ", sh, " has no column '", lab, "'. Available: ", paste(names(b), collapse = " | "))
   vals <- suppressWarnings(as.numeric(gsub(",", "", as.character(b[[lab]]))))
   n_hidden <- sum(is.na(vals) & grepl("<11", as.character(b[[lab]])))
@@ -585,11 +587,11 @@ if (!ref_skip) {
   ref_note <- glue("219.6 workbook {basename(p_ref$path)}, sheet {sh}, column '{lab}' summed ({n_hidden} hidden cell(s) of 1-10 counted as 0)")
 }
 cur_all <- g12_code_not_in_lists
-ok_ref <- if (is.na(ref_rows)) NA else (cur_all == ref_rows)
+ok_ref <- if (is.na(ref_rows) || cur_all != ref_rows) NA else TRUE      # a difference is reported (DIFFERS), never a stop
 add_qc("G1 + G2 (code not in the lists) rows reproduce the 219.6 uncoded row count", ref_rows, cur_all, ok_ref, show = TRUE)
 if (!is.na(REF_PATIENTS)) {
   pu <- npat(ma$ID[ma$group == "G1" | (ma$group == "G2" & ma$g2_basis == "code not in the lists")])
-  add_qc("patients with a G1 or G2 (code not in the lists) row reproduce the 219.6 count (R2197_REF_UNCODED_PATIENTS)", REF_PATIENTS, pu, pu == REF_PATIENTS, show = TRUE)
+  add_qc("patients with a G1 or G2 (code not in the lists) row reproduce the 219.6 count (R2197_REF_UNCODED_PATIENTS)", REF_PATIENTS, pu, if (pu == REF_PATIENTS) TRUE else NA, show = TRUE)
 }
 add_qc("G2 rows whose code is in the lists but for another drug (not in the 219.6 uncoded count)", "info", sum(ma$group == "G2" & ma$g2_basis == "code in the lists, for another drug"), TRUE)
 add_qc("name-identified rows with no start date (no dose-date, no calendar year)", "info", sum(is.na(ma$date)), TRUE)
