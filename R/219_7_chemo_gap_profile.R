@@ -425,7 +425,8 @@ feat_table <- function(d, cols, labels, by = NULL) {
       if (!is.null(by)) r[[by]] <- l
       for (g in GRP) {
         v <- dd[[cols[k]]][dd$group == g]; n <- sum(v, na.rm = TRUE)
-        r[[paste(g, "rows")]] <- if (all(is.na(v)) && length(v)) "n/a" else supp_cell(n)
+        rest <- den[[g]] - n                                  # rows without the feature; 1-10 must not be derivable from the group total
+        r[[paste(g, "rows")]] <- if (all(is.na(v)) && length(v)) "n/a" else if (rest >= 1 && rest <= 10) SUPP_WORD else supp_cell(n)
         r[[paste(g, "%")]]    <- if (all(is.na(v)) && length(v)) "n/a" else rg_pct(n, den[[g]])
       }
       out[[length(out) + 1L]] <- r
