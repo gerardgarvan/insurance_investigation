@@ -793,7 +793,7 @@ chemo_has_6 <- grepl(
   "PX = px_dates.*RX = rx_dates.*DX = dx_dates.*DRG = drg_dates.*DISP = disp_dates.*MA = ma_dates",
   chemo_section
 ) && !grepl("TR = tr_dates.*type_name = .Chemotherapy", chemo_section)
-# Phase 219.9: the DX entry stays in the list; with DX_AS_TREATMENT_SWITCH off (default) its table read is skipped, so 5 sources are in effect.
+# Phase 219.9: the DX entry stays in the list; DX_AS_TREATMENT_SWITCH is on by default (6 sources); with it off the DX table read is skipped, so 5 are in effect.
 dx_gate_26 <- grepl("isTRUE(DX_AS_TREATMENT_SWITCH) && !is.null(get_pcornet_table(\"DIAGNOSIS\"))", r26_text, fixed = TRUE)
 check(if (isTRUE(DX_AS_TREATMENT_SWITCH)) "Chemotherapy uses 6 sources (PX, RX, DX, DRG, DISP, MA)" else
         "Chemotherapy lists 6 sources (PX, RX, DX, DRG, DISP, MA); DX is gated by DX_AS_TREATMENT_SWITCH (off: 5 in effect)",
@@ -9325,9 +9325,9 @@ cat("[R/88 219.8] Phase 219.8 smoke checks done\n")
 
 # Phase 219.9: diagnosis codes are not evidence of treatment (switch DX_AS_TREATMENT_SWITCH, env R2199_DX_TREATMENT).
 p2199_cfg <- p213_rd("R/00_config.R"); p2199_r <- p213_rd("R/219_9_no_dx_treatment_report.R"); p2199_run <- p213_rd("R/tools/run_2199_hpg.R")
-check("Phase 219.9: switch DX_AS_TREATMENT_SWITCH defined from R2199_DX_TREATMENT, default off",
-      nzchar(p2199_cfg) && grepl("DX_AS_TREATMENT_SWITCH <- identical(Sys.getenv(\"R2199_DX_TREATMENT\"), \"on\")", p2199_cfg, fixed = TRUE) &&
-        exists("DX_AS_TREATMENT_SWITCH") && identical(DX_AS_TREATMENT_SWITCH, identical(Sys.getenv("R2199_DX_TREATMENT"), "on")))
+check("Phase 219.9: switch DX_AS_TREATMENT_SWITCH defined from R2199_DX_TREATMENT, default on",
+      nzchar(p2199_cfg) && grepl("DX_AS_TREATMENT_SWITCH <- !identical(Sys.getenv(\"R2199_DX_TREATMENT\"), \"off\")", p2199_cfg, fixed = TRUE) &&
+        exists("DX_AS_TREATMENT_SWITCH") && identical(DX_AS_TREATMENT_SWITCH, !identical(Sys.getenv("R2199_DX_TREATMENT"), "off")))
 check("Phase 219.9: with the switch off no diagnosis table is read as a treatment source in R/25 or R/26 (every read is gated); code lists kept in config",
       local({
         ok <- vapply(c("R/25_treatment_durations.R", "R/26_treatment_episodes.R"), function(f) {

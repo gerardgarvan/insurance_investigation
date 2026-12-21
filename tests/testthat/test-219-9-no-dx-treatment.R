@@ -1,4 +1,4 @@
-# Phase 219.9: visit diagnosis codes are not a treatment source (DX_AS_TREATMENT_SWITCH). Synthetic tables only.
+# Phase 219.9: switch for visit diagnosis codes as a treatment source (DX_AS_TREATMENT_SWITCH, default on). Synthetic tables only.
 # The extractor functions are read out of R/25 and R/26 (the scripts cannot be sourced: they run the pipeline) and
 # run against in-memory tables, with the switch on and off.
 
@@ -107,9 +107,9 @@ test_that("every diagnosis read in R/25 and R/26 is behind the switch; the code 
   expect_setequal(DX_SET, c("Z5111", "V5811", "Z5112", "V5812", "Z510", "V580"))
 })
 
-test_that("switch defined from R2199_DX_TREATMENT, default off", {
-  expect_identical(DX_AS_TREATMENT_SWITCH, identical(Sys.getenv("R2199_DX_TREATMENT"), "on"))
-  if (!nzchar(Sys.getenv("R2199_DX_TREATMENT"))) expect_false(DX_AS_TREATMENT_SWITCH)
+test_that("switch defined from R2199_DX_TREATMENT, default on", {
+  expect_identical(DX_AS_TREATMENT_SWITCH, !identical(Sys.getenv("R2199_DX_TREATMENT"), "off"))
+  if (!nzchar(Sys.getenv("R2199_DX_TREATMENT"))) expect_true(DX_AS_TREATMENT_SWITCH)
 })
 
 # ---- report helpers -----------------------------------------------------------------------------------------------------
@@ -138,7 +138,7 @@ test_that("ndx_part_total hides a total that a visible part would reveal", {
 mkd <- function(pid, type, dt, code, ep = NA) data.frame(patient_id = pid, treatment_type = type, date = d(dt), code = code,
   episode_number = ep, key = paste(pid, type, dt, code, sep = "\r"), stringsAsFactors = FALSE)
 
-test_that("episode fates: removed, split, fewer dates, same dates", {
+test_that("episode fates: removed, boundaries moved, fewer dates", {
   e0 <- data.frame(patient_id = c("a", "b", "c", "e"), treatment_type = "Chemotherapy", episode_number = "1",
                    start = d(c("2020-01-01", "2020-01-01", "2020-01-01", "2020-06-01")),
                    stop = d(c("2020-01-01", "2020-04-10", "2020-01-20", "2020-06-01")), n_dates = c(1, 3, 3, 1), stringsAsFactors = FALSE)
