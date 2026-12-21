@@ -918,12 +918,12 @@ MEDADMIN_NAME_MATCH_SWITCH <- !identical(Sys.getenv("R2196_NAME_MATCH"), "off")
 # ("vincristine"). Default on. Set env var R2198_BASE_TERMS=off to restore the pre-219.8 vocabulary exactly.
 NAME_BASE_TERMS_SWITCH <- !identical(Sys.getenv("R2198_BASE_TERMS"), "off")
 
-# Phase 219.9 -- diagnosis codes are not evidence of treatment.
-# Default OFF: the visit diagnosis codes in TREATMENT_CODES (chemo_dx_*, immunotherapy_dx_*, radiation_dx_*; Z51.0,
-# Z51.11, Z51.12, V58.0, V58.11, V58.12) are not a treatment source in the dated extractors (R/25, R/26).
-# Set env var R2199_DX_TREATMENT=on to restore the pre-219.9 behaviour; every output is then identical to the
-# output before this change. The code lists stay in TREATMENT_CODES (reports and the switch-on path use them).
-DX_AS_TREATMENT_SWITCH <- identical(Sys.getenv("R2199_DX_TREATMENT"), "on")
+# Phase 219.9 -- visit diagnosis codes as a treatment source (switch).
+# Default ON (GG, 2026-12-21: the idea of leaving diagnosis codes out was abandoned). The visit diagnosis codes in
+# TREATMENT_CODES (chemo_dx_*, immunotherapy_dx_*, radiation_dx_*; Z51.0, Z51.11, Z51.12, V58.0, V58.11, V58.12)
+# remain a treatment source in the dated extractors (R/25, R/26), as before Phase 219.9.
+# Set env var R2199_DX_TREATMENT=off to leave them out (the 219.9 behaviour, kept for comparison only).
+DX_AS_TREATMENT_SWITCH <- !identical(Sys.getenv("R2199_DX_TREATMENT"), "off")
 
 BRENTUXIMAB_LABEL   <- "Brentuximab Vedotin"   # unchanged from BRENTUXIMAB_DRUG; kept for symmetry
 NIVOLUMAB_LABEL     <- "Nivolumab"

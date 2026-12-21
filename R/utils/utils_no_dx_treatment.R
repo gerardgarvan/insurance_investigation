@@ -93,9 +93,15 @@ ndx_first_last <- function(d0, d1, types, by_type = TRUE) {
 }
 
 # ---- episodes --------------------------------------------------------------------------------------------------------------
-NDX_FATES <- c("removed (diagnosis codes only)", "split in two or more", "kept, fewer dates", "kept, same dates",
-               "kept, more dates", "lost (not diagnosis-only)")
+NDX_FATES <- c("removed (diagnosis codes only)", "boundaries moved (dates divided differently between episodes)",
+               "kept, fewer dates", "kept, same dates", "kept, more dates", "lost (not diagnosis-only)")
 #' Fate of every pre-fix episode.
+#' Episodes are fixed windows counted from the episode's first date (R/25 assign_episode_ids: a new episode starts when
+#' date - episode_start >= threshold), not runs of dates separated by a gap. Removing an episode's first date therefore
+#' restarts the window later, and every later boundary of that patient can move: a pre-fix episode's dates can end up
+#' in two post-fix episodes, and one post-fix episode can hold dates from two neighbouring pre-fix episodes. Both are
+#' "boundaries moved". "kept" is only said of a pre-fix episode that pairs one-to-one with a post-fix episode; for
+#' those, more dates afterwards is impossible unless a row was added, so "kept, more dates" must be zero.
 #' @param e0,e1 episodes (pre, post): patient_id, treatment_type, episode_number, start, stop (Date), n_dates (numeric)
 #' @param dx_only_keys character vector "patient\rtype\repisode_number" of pre-fix episodes whose detail rows are all
 #'   diagnosis codes
@@ -110,9 +116,14 @@ ndx_episode_fates <- function(e0, e1, dx_only_keys) {
   n_ov <- table(factor(j$ekey, levels = e0$ekey))
   n_dates_post <- tapply(j$n_dates1, factor(j$ekey, levels = e0$ekey), sum)
   n_ov <- as.integer(n_ov[e0$ekey]); n_post <- as.numeric(n_dates_post[e0$ekey])
+  # a post-fix episode that overlaps two or more pre-fix episodes holds dates from more than one of them
+  k1 <- paste(j$patient_id, j$treatment_type, as.numeric(j$start1), as.numeric(j$stop1), sep = "\r")
+  shared <- as.integer(table(k1)[k1]) >= 2L
+  with_shared <- tapply(shared, factor(j$ekey, levels = e0$ekey), any)
+  with_shared <- as.logical(with_shared[e0$ekey]); with_shared[is.na(with_shared)] <- FALSE
   fate <- ifelse(e0$ekey %in% dx_only_keys, NDX_FATES[1],
           ifelse(n_ov == 0L, NDX_FATES[6],
-          ifelse(n_ov >= 2L, NDX_FATES[2],
+          ifelse(n_ov >= 2L | with_shared, NDX_FATES[2],
           ifelse(n_post < e0$n_dates, NDX_FATES[3], ifelse(n_post == e0$n_dates, NDX_FATES[4], NDX_FATES[5])))))
   data.frame(ekey = e0$ekey, patient_id = e0$patient_id, treatment_type = e0$treatment_type,
              start = e0$start, stop = e0$stop, fate = factor(fate, levels = NDX_FATES), stringsAsFactors = FALSE)
