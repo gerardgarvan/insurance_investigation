@@ -53,10 +53,15 @@ D_COLS <- c("patient_id", "treatment_type", "treatment_date", "triggering_code",
 PSEUDO_TYPES <- c("Death", "HL Diagnosis")
 CHEMO <- "Chemotherapy"
 TX_TYPES <- DEATH_RULE_TREATMENT_TYPES
-# Six combinations on the team's To_label list (HL_chemo_combinations_to_label.xlsx, 2026-12-18). The list is not in
-# docs/combo_audit/ in this checkout, so only the combination named in brief am_U is hard-coded. Add the other five here
-# (semicolon-joined, sorted, as in Gantt drug_names after normalisation) when the file is available.
-COMBOS_TO_LABEL <- c("Carmustine;Cytarabine;Etoposide;Melphalan")
+# Six combinations on the team's To_label list (HL_chemo_combinations_to_label.xlsx, 2026-12-18), supplied by GG on
+# 2026-12-21. Semicolon-joined, sorted, as in Gantt drug_names after normalisation. The list is not in docs/combo_audit/.
+COMBOS_TO_LABEL <- c(
+  "Carmustine;Cytarabine;Etoposide;Melphalan",
+  "Carboplatin;Carmustine;Cytarabine;Etoposide;Ifosfamide;Melphalan;Mesna",
+  "Cyclophosphamide;Etoposide;Mesna",
+  "Cyclophosphamide;Mesna",
+  "Carmustine;Cytarabine;Etoposide;Melphalan;Rituximab",
+  "Carmustine;Cytarabine;Doxorubicin;Etoposide;Gemcitabine;Melphalan;Vinorelbine Tartrate")
 N_TO_LABEL_EXPECTED <- 6L
 need_cols <- function(have, need, what) {
   miss <- setdiff(need, have)
@@ -70,7 +75,9 @@ blank0 <- function(x) ifelse(is.na(x) | !nzchar(trimws(x)), "(blank)", trimws(x)
 disp3 <- function(pre, post) {
   added <- post - pre
   d_pre <- supp_cell(pre); d_post <- supp_cell(post); d_add <- supp_cell(added)
-  hide_post <- !is.na(added) & added >= 1 & added <= 10 & pre >= 11 & post >= 11
+  small <- !is.na(added) & abs(added) >= 1 & abs(added) <= 10      # a small change in either direction is not shown
+  d_add[small] <- "<11"
+  hide_post <- small & pre >= 11 & post >= 11
   d_post[hide_post] <- SUPP_WORD
   data.frame(pre = d_pre, post = d_post, added = d_add, stringsAsFactors = FALSE)
 }
@@ -295,7 +302,7 @@ key <- tibble(
             "detail rows (real treatment types) whose key (patient, type, date, triggering code) is on the post-fix file only",
             "Gantt abvd_class of Chemotherapy episodes; episodes before / after matched on patient and episode_start; first-line = first Chemotherapy episode by start date",
             "Chemotherapy episodes: drug_names split on ; or |, sorted, joined with ;",
-            glue("{length(COMBOS_TO_LABEL)} of {N_TO_LABEL_EXPECTED} combinations hard-coded (the 2026-12-18 list was not available in docs/combo_audit/)"),
+            glue("{length(COMBOS_TO_LABEL)} of {N_TO_LABEL_EXPECTED} combinations hard-coded in the script (the 2026-12-18 To_label list)"),
             "see QC sheet (observed counts for every check); the script stops after the workbook is written if any check fails",
             "counts 1-10 shown <11. Where before + added = after is printed, a hidden small 'added' also hides 'after' ('suppressed')",
             "UF blue #0021A5 headers, orange #FA4616 KEY header, Arial"))
