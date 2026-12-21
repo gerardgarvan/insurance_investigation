@@ -11,10 +11,17 @@
 # row, with supportive agents removed, is NOT ABVD_PLUS under classify_abvd_set().
 # Such a row was made "plus" by a supportive agent alone. Rows made "plus" by
 # agents pooled from other rows within the concurrency window cannot be re-derived
-# from drug_names alone and are not tested here.
+# from drug_names alone and are not tested here: when patient_id, episode_start and
+# episode_stop are given, a candidate row is dropped if the same patient has another
+# systemic row overlapping [start - window, stop + window] that carries an agent which
+# is neither an ABVD component nor supportive (for example a brentuximab episode held
+# under its own treatment type). Phase 219.8: name-captured leuprolide made such rows
+# visible; the label on them comes from the pooled agent, not from the supportive one.
 direct_supportive_plus_rows <- function(abvd_class, drug_names, treatment_type,
                                         supportive = if (exists("SUPPORTIVE_AGENTS")) SUPPORTIVE_AGENTS else
-                                          c("Leuprolide", "Goserelin", "Triptorelin", "Histrelin", "Nafarelin", "Buserelin")) {
+                                          c("Leuprolide", "Goserelin", "Triptorelin", "Histrelin", "Nafarelin", "Buserelin"),
+                                        patient_id = NULL, episode_start = NULL, episode_stop = NULL,
+                                        window_days = if (exists("CONCURRENCY_WINDOW_DAYS")) CONCURRENCY_WINDOW_DAYS else 7L) {
   cand <- which(!is.na(abvd_class) & abvd_class == "ABVD_PLUS" &
                   !is.na(treatment_type) & treatment_type == "Chemotherapy")
   sup_l <- tolower(supportive)
@@ -24,7 +31,24 @@ direct_supportive_plus_rows <- function(abvd_class, drug_names, treatment_type,
     if (!any(tolower(tok) %in% sup_l)) next
     if (!classify_abvd_set(tok, supportive = supportive)$label %in% "ABVD_PLUS") bad <- c(bad, i)
   }
-  bad
+  if (!length(bad) || is.null(patient_id) || is.null(episode_start) || is.null(episode_stop)) return(bad)
+  comps <- c("doxorubicin", "bleomycin", "vinblastine", "dacarbazine")
+  sys_types <- if (exists("REGIMEN_SYSTEMIC_TYPES")) REGIMEN_SYSTEMIC_TYPES else c("Chemotherapy", "Immunotherapy")
+  w <- as.integer(window_days)
+  s <- as.Date(substr(as.character(episode_start), 1, 10))
+  e <- as.Date(substr(as.character(episode_stop), 1, 10)); e[is.na(e)] <- s[is.na(e)]
+  idx <- seq_along(patient_id)
+  pooled_agent_nearby <- function(i) {
+    if (is.na(s[i]) || is.na(patient_id[i])) return(FALSE)
+    j <- which(patient_id == patient_id[i] & idx != i & treatment_type %in% sys_types &
+                 !is.na(s) & s <= e[i] + w & e >= s[i] - w)
+    for (k in j) {
+      tk <- tolower(split_drug_names(drug_names[k]))
+      if (length(setdiff(tk, c(comps, sup_l))) > 0L) return(TRUE)
+    }
+    FALSE
+  }
+  bad[!vapply(bad, pooled_agent_nearby, logical(1))]
 }
 
 # Returns a named list of TRUE/FALSE results for the direct-mode checks on a
@@ -48,7 +72,11 @@ direct_mode_checks <- function(d, schema, expected_hl, flags = NULL) {
     no_row_both_flags    = !any(d$abvd_episode == "TRUE" & d$avd_episode == "TRUE"),
     flags_only_on_chemo  = !any((d$abvd_episode == "TRUE" | d$avd_episode == "TRUE") & !chemo),
     ever_constant_in_pt  = const_in_pt("ever_abvd") && const_in_pt("ever_avd"),
-    no_supportive_only_plus = length(direct_supportive_plus_rows(d$abvd_class, d$drug_names, d$treatment_type)) == 0L
+    no_supportive_only_plus = length(direct_supportive_plus_rows(
+      d$abvd_class, d$drug_names, d$treatment_type,
+      patient_id    = d$patient_id,
+      episode_start = if ("episode_start" %in% names(d)) d$episode_start else NULL,
+      episode_stop  = if ("episode_stop"  %in% names(d)) d$episode_stop  else NULL)) == 0L
   )
 }
 
