@@ -231,8 +231,9 @@ E1 <- data.frame(measure = c("distinct combinations before", "distinct combinati
                  value = c(supp_cell(length(c0)), supp_cell(length(c1)), supp_cell(length(new_c)), supp_cell(length(gone_c)),
                            supp_cell(sum(n0 != n1 & n0 > 0 & n1 > 0)), paste(length(COMBOS_TO_LABEL), "combinations"), supp_cell(n_lab_chg)),
                  stringsAsFactors = FALSE)
-E2 <- data.frame(`To_label combination` = COMBOS_TO_LABEL, `episodes before` = supp_cell(lab0), `episodes after` = supp_cell(lab1),
-                 check.names = FALSE, stringsAsFactors = FALSE)
+# Phase 219.9 repair: before and after printed side by side let a difference of 1-10 be read by subtraction; disp3 hides it.
+E2 <- cbind(`To_label combination` = COMBOS_TO_LABEL,
+            setNames(disp3(as.numeric(lab0), as.numeric(lab1)), c("episodes before", "episodes after", "episodes added")))
 sheet_E <- list(`Chemotherapy drug combinations` = E1, `To_label combinations` = E2)
 
 # ---- QC: stopping checks -------------------------------------------------------------------------------------------------------------

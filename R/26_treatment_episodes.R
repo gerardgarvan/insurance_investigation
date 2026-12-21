@@ -199,7 +199,7 @@ extract_chemo_dates_with_codes <- function() {
 
   # 3. DIAGNOSIS: Z51.11 (ICD-10), V58.11 (ICD-9) — bare DX code
   dx_dates <- NULL
-  if (!is.null(get_pcornet_table("DIAGNOSIS"))) {
+  if (isTRUE(DX_AS_TREATMENT_SWITCH) && !is.null(get_pcornet_table("DIAGNOSIS"))) {
     dx_dates <- get_pcornet_table("DIAGNOSIS") %>%
       filter(
         (DX_TYPE == "10" & DX %in% TREATMENT_CODES$chemo_dx_icd10) |
@@ -370,7 +370,7 @@ extract_radiation_dates_with_codes <- function() {
 
   # 2. DIAGNOSIS: Z51.0 (ICD-10), V58.0 (ICD-9) — bare DX code
   dx_dates <- NULL
-  if (!is.null(get_pcornet_table("DIAGNOSIS"))) {
+  if (isTRUE(DX_AS_TREATMENT_SWITCH) && !is.null(get_pcornet_table("DIAGNOSIS"))) {
     dx_dates <- get_pcornet_table("DIAGNOSIS") %>%
       filter(
         (DX_TYPE == "10" & DX %in% TREATMENT_CODES$radiation_dx_icd10) |
@@ -542,7 +542,7 @@ extract_immunotherapy_dates_with_codes <- function() {
 
   # 6. DIAGNOSIS: Z51.12 (ICD-10), V58.12 (ICD-9) — bare DX code
   dx_dates <- NULL
-  if (!is.null(get_pcornet_table("DIAGNOSIS"))) {
+  if (isTRUE(DX_AS_TREATMENT_SWITCH) && !is.null(get_pcornet_table("DIAGNOSIS"))) {
     dx_dates <- get_pcornet_table("DIAGNOSIS") %>%
       filter(
         (DX_TYPE == "10" & DX %in% TREATMENT_CODES$immunotherapy_dx_icd10) |

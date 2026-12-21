@@ -1264,6 +1264,7 @@ Plans:
 - [ ] **Phase 219.5: Brentuximab, nivolumab and pembrolizumab labels and flags** (INSERTED) -- own treatment-type label per drug; `ever_nivolumab` and `ever_pembrolizumab` flags; config-switchable, old `Immunotherapy` behaviour reproducible (LBL-01..LBL-08)
 - [ ] **Phase 219.7: Raw text gap audit** (INSERTED, not a merge blocker) -- read-only audit of information held in text but not in codes: chemotherapy gap profile for name-identified MED_ADMIN rows and a schema-driven raw-versus-coded scan of every table (AUDIT-01..AUDIT-03)
 - [ ] **Phase 219.8: Base-name terms in the shared name vocabulary** (INSERTED, brief am_U) -- recognise the base name of drugs listed with a salt or suffix (vincristine, fludarabine, leuprolide and others) in MED_ADMIN name matching, behind `NAME_BASE_TERMS_SWITCH`
+- [ ] **Phase 219.9: Diagnosis codes are not evidence of treatment** (INSERTED, brief am_V) -- visit diagnosis codes (Z51.0, Z51.11, Z51.12, V58.0, V58.11, V58.12) no longer a treatment source in R/25 and R/26, behind `DX_AS_TREATMENT_SWITCH` (default off); before / after report
 - [ ] **Phase 220: Rerun Chain and Hand-off Files for AC** -- backup, HiPerGator rerun, R/88, AC flags and cover note (CHAIN-01, HAND-01..04)
 - [ ] **Phase 221: AM Write-back and Registration** -- AM text docx, decision log, REFERENCE_MANUAL regeneration, script registration (DOC-01..04)
 
@@ -1385,6 +1386,16 @@ Plans:
   4. Unit tests and R/88 section pass locally; R/88 stays at its nine known failures on HiPerGator
 **Plans**: code complete locally 2026-12-21; HiPerGator run pending. Steps in 219.8-RESULT.md.
 
+### Phase 219.9: Diagnosis codes are not evidence of treatment (INSERTED, brief am_V)
+**Goal**: No visit diagnosis code counts as treatment for any treatment type; the size of the change is reported before the chain rerun.
+**Depends on**: Phase 219.8
+**Success Criteria**:
+  1. `DX_AS_TREATMENT_SWITCH` (env R2199_DX_TREATMENT, default off) gates every diagnosis source in R/25 and R/26; on reproduces the old rows
+  2. Cohort file untouched; cohort-file `HAD_*` flags left as they are (decision for GG in 219.9-RESULT.md)
+  3. `output/219_9_no_dx_treatment_<date>.xlsx` (KEY first; A_rows, B_patients, C_episodes, D_dates, E_regimens, F_death_rule, G_immunotherapy, QC) (HiPerGator: PENDING)
+  4. Unit tests and R/88 section pass locally; R/88 stays at its nine known failures on HiPerGator
+**Plans**: code complete locally 2026-12-21; HiPerGator run pending. Steps in 219.9-RESULT.md.
+
 ### Phase 220: Rerun Chain and Hand-off Files for AC (brief Phase E)
 **Goal**: Delivered outputs refreshed and AC has the columns needed for items 4.4 and 4.5.
 **Depends on**: Phases 217, 218, 219
@@ -1421,6 +1432,7 @@ Plans:
 | 219.5 Drug labels | 0/3 | Plans 01-03 created; HiPerGator PENDING | - |
 | 219.7 Raw text gap audit | 0/1 | Local done, pending HiPerGator (not a merge blocker) | - |
 | 219.8 Base-name terms | 0/1 | Local done, pending HiPerGator | - |
+| 219.9 No diagnosis treatment | 0/1 | Local done, pending HiPerGator | - |
 | 219. Cohort Rules | 0/? | Not planned | - |
 | 220. Rerun Chain + AC Hand-off | 0/? | Not planned | - |
 | 221. AM Write-back | 0/? | Not planned | - |

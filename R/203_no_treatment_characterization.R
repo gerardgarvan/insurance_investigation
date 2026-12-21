@@ -126,8 +126,11 @@ TX_TYPES <- c("Chemotherapy", "Immunotherapy", "Radiation", "SCT", "Proton Thera
 # Expected split follows the name-first switch (Phase 219.6): with MEDADMIN_NAME_MATCH_SWITCH on, 73 patients who had no
 # treatment row become treated (HiPerGator rerun 2026-12-18: 4,210 / 4,969); with it off the earlier split holds (4,283 / 4,896).
 # The cohort total (9,179) is the same either way. Tolerance unchanged.
-EXPECTED_NO_TX   <- if (isTRUE(MEDADMIN_NAME_MATCH_SWITCH)) 4210L else 4283L
-EXPECTED_TREATED <- if (isTRUE(MEDADMIN_NAME_MATCH_SWITCH)) 4969L else 4896L
+# Phase 219.9: the figures above include visit diagnosis codes as a treatment source. With DX_AS_TREATMENT_SWITCH off (the
+# default) they no longer apply and no replacement has been measured: the check is skipped (NA) until the first run
+# after the change gives the new split. The first run's counts are in the 219.9 report (sheet B_patients).
+EXPECTED_NO_TX   <- if (!isTRUE(DX_AS_TREATMENT_SWITCH)) NA_integer_ else if (isTRUE(MEDADMIN_NAME_MATCH_SWITCH)) 4210L else 4283L
+EXPECTED_TREATED <- if (!isTRUE(DX_AS_TREATMENT_SWITCH)) NA_integer_ else if (isTRUE(MEDADMIN_NAME_MATCH_SWITCH)) 4969L else 4896L
 POP_TOLERANCE    <- 50L
 
 cohort <- readRDS(pin_cohort$path)
@@ -159,8 +162,10 @@ n_treated_total <- n_treated
 message(glue("[R203] no_tx {n_notx}; treated {n_treated}; total {nrow(cohort)}"))
 stopifnot("Split must be exhaustive and non-overlapping" = n_notx + n_treated == nrow(cohort))
 
-pop_ok <- abs(n_notx - EXPECTED_NO_TX) <= POP_TOLERANCE &&
-  abs(n_treated - EXPECTED_TREATED) <= POP_TOLERANCE
+pop_ok <- is.na(EXPECTED_NO_TX) || is.na(EXPECTED_TREATED) ||
+  (abs(n_notx - EXPECTED_NO_TX) <= POP_TOLERANCE && abs(n_treated - EXPECTED_TREATED) <= POP_TOLERANCE)
+if (is.na(EXPECTED_NO_TX))
+  message("[R203] DX_AS_TREATMENT_SWITCH off: no measured expectation for the treated / no-treatment split; population check not applied")
 if (!pop_ok)
   warning(glue("[R203] population counts outside expected {EXPECTED_NO_TX}/{EXPECTED_TREATED} ",
                "+/- {POP_TOLERANCE}: got {n_notx}/{n_treated}"))
@@ -607,7 +612,7 @@ sheet_QC <- tibble(
   ),
   value = c(
     fmt_sup(n_notx), fmt_sup(n_treated), fmt_sup(nrow(char_pt)),
-    as.character(pop_ok),
+    if (is.na(EXPECTED_NO_TX)) "not checked (DX_AS_TREATMENT_SWITCH off, no measured expectation)" else as.character(pop_ok),
     fmt_sup(n_death_only), fmt_sup(n_tx_only),
     fmt_sup(n_missing(char_pt$age_at_dx)),
     fmt_sup(n_missing(char_pt$first_enc_date)),

@@ -793,14 +793,20 @@ chemo_has_6 <- grepl(
   "PX = px_dates.*RX = rx_dates.*DX = dx_dates.*DRG = drg_dates.*DISP = disp_dates.*MA = ma_dates",
   chemo_section
 ) && !grepl("TR = tr_dates.*type_name = .Chemotherapy", chemo_section)
-check("Chemotherapy uses 6 sources (PX, RX, DX, DRG, DISP, MA)", chemo_has_6)
+# Phase 219.9: the DX entry stays in the list; with DX_AS_TREATMENT_SWITCH off (default) its table read is skipped, so 5 sources are in effect.
+dx_gate_26 <- grepl("isTRUE(DX_AS_TREATMENT_SWITCH) && !is.null(get_pcornet_table(\"DIAGNOSIS\"))", r26_text, fixed = TRUE)
+check(if (isTRUE(DX_AS_TREATMENT_SWITCH)) "Chemotherapy uses 6 sources (PX, RX, DX, DRG, DISP, MA)" else
+        "Chemotherapy lists 6 sources (PX, RX, DX, DRG, DISP, MA); DX is gated by DX_AS_TREATMENT_SWITCH (off: 5 in effect)",
+      chemo_has_6 && dx_gate_26)
 
 # Check 7: Radiation sources list has 3 entries (no TR)
 rad_has_3 <- grepl(
   'sources = list\\(PX = px_dates, DX = dx_dates, DRG = drg_dates\\)',
   r26_text
 )
-check("Radiation uses 3 sources (PX, DX, DRG)", rad_has_3)
+check(if (isTRUE(DX_AS_TREATMENT_SWITCH)) "Radiation uses 3 sources (PX, DX, DRG)" else
+        "Radiation lists 3 sources (PX, DX, DRG); DX is gated by DX_AS_TREATMENT_SWITCH (off: 2 in effect)",
+      rad_has_3 && dx_gate_26)
 
 # Check 8: SCT sources list has 2 entries (no TR)
 sct_has_2 <- grepl(
@@ -9316,6 +9322,38 @@ check("Phase 219.8: added_terms.csv present with term, canonical, treatment_type
       file.exists(".planning/phases/219.8-base-name-terms/added_terms.csv") &&
         identical(names(utils::read.csv(".planning/phases/219.8-base-name-terms/added_terms.csv", nrows = 1L)), c("term", "canonical", "treatment_type")))
 cat("[R/88 219.8] Phase 219.8 smoke checks done\n")
+
+# Phase 219.9: diagnosis codes are not evidence of treatment (switch DX_AS_TREATMENT_SWITCH, env R2199_DX_TREATMENT).
+p2199_cfg <- p213_rd("R/00_config.R"); p2199_r <- p213_rd("R/219_9_no_dx_treatment_report.R"); p2199_run <- p213_rd("R/tools/run_2199_hpg.R")
+check("Phase 219.9: switch DX_AS_TREATMENT_SWITCH defined from R2199_DX_TREATMENT, default off",
+      nzchar(p2199_cfg) && grepl("DX_AS_TREATMENT_SWITCH <- identical(Sys.getenv(\"R2199_DX_TREATMENT\"), \"on\")", p2199_cfg, fixed = TRUE) &&
+        exists("DX_AS_TREATMENT_SWITCH") && identical(DX_AS_TREATMENT_SWITCH, identical(Sys.getenv("R2199_DX_TREATMENT"), "on")))
+check("Phase 219.9: with the switch off no diagnosis table is read as a treatment source in R/25 or R/26 (every read is gated); code lists kept in config",
+      local({
+        ok <- vapply(c("R/25_treatment_durations.R", "R/26_treatment_episodes.R"), function(f) {
+          t <- p213_rd(f)
+          n_all <- lengths(regmatches(t, gregexpr("get_pcornet_table(\"DIAGNOSIS\")", t, fixed = TRUE)))
+          n_gate <- lengths(regmatches(t, gregexpr("isTRUE(DX_AS_TREATMENT_SWITCH) && !is.null(get_pcornet_table(\"DIAGNOSIS\"))", t, fixed = TRUE)))
+          n_gate > 0L && n_all == 2L * n_gate
+        }, logical(1))
+        all(ok) && all(c("chemo_dx_icd10", "chemo_dx_icd9", "immunotherapy_dx_icd10", "immunotherapy_dx_icd9",
+                         "radiation_dx_icd10", "radiation_dx_icd9") %in% names(TREATMENT_CODES))
+      }))
+check("Phase 219.9: report parses, is read-only (no RDS, no database write, one open / close pair), KEY first, completion line",
+      nzchar(p2199_r) && !inherits(try(parse(text = p2199_r), silent = TRUE), "try-error") &&
+        !grepl("saveRDS|write[.]csv|write_rds|fwrite|dbWriteTable|dbExecute|dbRemoveTable|CREATE TABLE|INSERT INTO|DROP TABLE|Sys.setenv", p2199_r) &&
+        length(gregexpr("open_pcornet_con(", p2199_r, fixed = TRUE)[[1]]) == 1L &&
+        length(gregexpr("close_pcornet_con(", p2199_r, fixed = TRUE)[[1]]) == 1L &&
+        length(gregexpr("write_csv(", p2199_r, fixed = TRUE)[[1]]) == 1L && grepl("\"output\", \"internal\"", p2199_r, fixed = TRUE) &&
+        all(vapply(c("A_rows", "B_patients", "C_episodes", "D_dates", "E_regimens", "F_death_rule", "G_immunotherapy", "QC"),
+                   function(x) grepl(x, p2199_r, fixed = TRUE), logical(1))) &&
+        grepl("sheets <- list(KEY = key,", p2199_r, fixed = TRUE) && grepl("NO-DX TREATMENT REPORT COMPLETE", p2199_r, fixed = TRUE))
+check("Phase 219.9: runner parses, backs up with the _pre2199_ suffix without overwriting, and runs R/88 last",
+      nzchar(p2199_run) && !inherits(try(parse(text = p2199_run), silent = TRUE), "try-error") &&
+        grepl("_pre2199_", p2199_run, fixed = TRUE) && grepl("overwrite = FALSE", p2199_run, fixed = TRUE) &&
+        tail(gregexpr("R/88_smoke_test_comprehensive.R", p2199_run, fixed = TRUE)[[1]], 1) >
+          tail(gregexpr("R/219_9_no_dx_treatment_report.R", p2199_run, fixed = TRUE)[[1]], 1))
+cat("[R/88 219.9] Phase 219.9 smoke checks done\n")
 
 
 
